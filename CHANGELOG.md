@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.1](https://github.com/trvon/opencode-blackboard/compare/v2.0.0...v2.0.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* address v2.0.0 review findings ([#26](https://github.com/trvon/opencode-blackboard/issues/26)) ([3e3faf1](https://github.com/trvon/opencode-blackboard/commit/3e3faf15c769fe19b611736218332f4fb8bb66c2))
+* **daemon:** send grep result_limit and keep an explicit link weight of 0 ([#28](https://github.com/trvon/opencode-blackboard/issues/28)) ([a1ddd09](https://github.com/trvon/opencode-blackboard/commit/a1ddd09fa26ee0bffc129639870173adabf2959c))
+
 ## [2.0.0](https://github.com/trvon/opencode-blackboard/compare/v1.7.3...v2.0.0) (2026-12-17)
 
 
