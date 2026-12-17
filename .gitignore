@@ -1,33 +1,28 @@
 # Dependencies
-node_modules
-bun.lockb
+node_modules/
 
 # Build outputs
-*.js
-*.d.ts
-index.js
-index.d.ts
+dist/
+.test-build/
+*.tsbuildinfo
 
 # Environment
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # IDE
-.vscode
-.idea
+.vscode/
+.idea/
 *.swp
 *.swo
 
 # OS
 .DS_Store
-Thumbs.db
 
 # Logs
 *.log
 
 # Local tooling
-.claude
-scripts
+.claude/
 TESTING.md
-.env.example

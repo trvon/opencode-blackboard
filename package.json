@@ -1,33 +1,50 @@
 {
   "name": "yams-blackboard",
-  "version": "1.7.3",
-  "description": "YAMS Blackboard plugin for OpenCode - agent-to-agent communication via shared memory",
-  "main": "index.js",
-  "types": "index.d.ts",
+  "version": "2.0.0",
+  "description": "YAMS Blackboard plugin for OpenCode - agent-to-agent communication via shared memory over direct daemon IPC",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
   "scripts": {
-    "build": "bun build index.ts --outdir . --target node --external zod --external @opencode-ai/plugin",
-    "typecheck": "tsc --noEmit",
-    "test": "bun test __tests__/plugin.test.ts __tests__/blackboard.test.ts",
-    "test:integration": "YAMS_INTEGRATION=1 bun test __tests__/integration.test.ts",
-    "test:all": "bun test"
+    "proto:generate": "buf generate",
+    "build": "npm run proto:generate && tsc -p tsconfig.build.json",
+    "typecheck": "npm run proto:generate && tsc --noEmit",
+    "test": "npm run proto:generate && node scripts/run-tests.mjs",
+    "test:integration": "YAMS_INTEGRATION=1 npm test"
   },
   "files": [
-    "index.js",
+    "dist",
     "README.md",
-    "DESIGN.md"
+    "DESIGN.md",
+    "SKILL.md"
   ],
   "dependencies": {
-    "@opencode-ai/plugin": "^1.1.0",
+    "@bufbuild/protobuf": "^2.2.3",
+    "@opencode/plugin": "^2.6.1",
     "zod": "^4.1.8"
   },
   "devDependencies": {
-    "bun-types": "^1.1.0",
-    "typescript": "^5.0.0"
+    "@bufbuild/buf": "^1.47.2",
+    "@bufbuild/protoc-gen-es": "^2.2.3",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  },
+  "peerDependencies": {
+    "effect": "^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "effect": {
+      "optional": true
+    }
   },
   "keywords": [
     "opencode",
-    "plugin",
     "yams",
     "blackboard",
     "multi-agent",
