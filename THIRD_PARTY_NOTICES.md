@@ -20,8 +20,8 @@ Used for cron/interval parsing and workflow/loop state-machine semantics in
 - Copyright: Copyright (c) 2026 trevon
 - License: MIT
 
-Used for RLM handle-store and worker/advisor recursion semantics in
-`src/recurse/`.
+Used for RLM handle-store, worker/advisor, background job, review-guidance, and
+recursive child-session semantics in `src/recurse/`.
 
 ## MIT License
 

@@ -1,7 +1,11 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 
-import defaultPlugin, { YamsBlackboardPlugin, parsePluginOptions } from "../src/index.js"
+import defaultPlugin, {
+  DEFAULT_RECURSE_CONFIG,
+  YamsBlackboardPlugin,
+  parsePluginOptions,
+} from "../src/index.js"
 import { createFakePluginContext } from "./helpers/fake_plugin_context.js"
 
 test("plugin exposes a V2 Plugin.define definition with cleanup", async () => {
@@ -31,6 +35,7 @@ test("plugin options validate types and defaults", () => {
     connectTimeoutMs: 5000,
     defaultScope: "persistent",
     instanceId: undefined,
+    recurse: DEFAULT_RECURSE_CONFIG,
   })
   assert.equal(parsePluginOptions({ defaultScope: "session" }).defaultScope, "session")
   assert.throws(() => parsePluginOptions({ socketPath: "" }), /socketPath/)

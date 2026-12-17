@@ -17,6 +17,7 @@ This release ports the plugin to OpenCode V2 and replaces the old `yams` CLI she
 - **Graph integration** — `bb_connections` resolves blackboard IDs, paths, hashes, and KG node keys; `bb_link`/`bb_unlink` manage typed edges in the `opencode-blackboard` namespace over the new daemon IPC.
 - **Full tool parity** — all 32 legacy tools plus subscription/notification lifecycle are preserved, with new `bb_link`/`bb_unlink` tools.
 - **Durable loops and workflows** — YAMS-backed controllers for dynamic goal loops, cron/interval and OpenCode-event loops, plus leased workflow state machines with typed revisions. Controllers wake the owning session through OpenCode synthetic messages and scope scheduling cleanly per plugin instance.
+- **RLM / recursion tools** — handle-based exploration (`bb_rlm_load`/`bb_rlm_peek`/`bb_rlm_handles`), worker queries and batches (`bb_llm_query`/`bb_llm_query_batched`), background jobs (`bb_rlm_wait`/`bb_rlm_jobs`), bounded read-only recursive children (`bb_rlm_query`), and optional advisor review/steering (`bb_rlm_advise`). Tools expose structured outputs for Code Mode.
 - **Concurrency safety** — task claims and lifecycle transitions retry on CAS conflict; concurrent first-time agent registration converges on one document.
 - **Clean lifecycle** — a single tool transform registers everything; tool, controller timers/event subscriptions, and compaction-hook registrations are disposed alongside the daemon client on plugin unload.
 
@@ -40,6 +41,7 @@ This release ports the plugin to OpenCode V2 and replaces the old `yams` CLI she
 - **Subscriptions and notifications** for event-driven agent coordination
 - **Durable loops** — dynamic goal loops (idle-nudged once per iteration), cron/interval loops, and OpenCode event loops with expiry and fire caps
 - **Durable workflows** — declarative state machines with leases/claims, typed transitions, per-state attempt caps, optional state-local schedules, and immutable `workflow_revision` history
+- **RLM handles and recursion** — guarded workspace loading, bounded grep/slice exploration, worker call budgets/concurrency, background jobs, read-only recursive children, and optional advisor steering
 - **Compaction recovery** — injects a context summary and manifest into the compaction request's system context
 
 ```
@@ -106,6 +108,9 @@ Supported options:
 | `connectTimeoutMs` | `5000` | Socket connect timeout |
 | `defaultScope` | `"persistent"` | Finding scope when `bb_post_finding` omits `scope` |
 | `instanceId` | random UUID | Instance tag used for scoping and subscriptions |
+| `recurse` | defaults | Optional RLM/recursion settings: `worker`, `childModel`, `advisor` (`"provider/model"` or `{providerID,id,variant?}`), `concurrency`, `maxCalls`, `maxPromptChars`, `maxLoadBytes`, `maxLoadFiles`, `maxSessionBytes`, `maxHandles`, `maxDepth`, `childTimeoutMs`, `childConcurrency`, `childMaxTurns`, `advisorMaxCalls`, `advisorMaxPromptChars`, `steer`, `exposure` |
+
+`bb_rlm_advise` is registered only when `recurse.advisor` is configured. Worker and advisor calls use OpenCode `ctx.experimental.generate.text` with a validated model reference; system prompts are folded into the prompt text. Children are created as read-only sessions with denied mutation/shell permissions and bounded turns/timeouts, with an in-process worker fallback when child session APIs are unavailable.
 
 ## Tools
 
@@ -172,6 +177,19 @@ Supported options:
 | `bb_workflow_claim` | Claim or renew the current execution lease |
 | `bb_workflow_transition` | Advance by a declared outcome with bounded evidence |
 | `bb_workflow_revise` | Apply typed revision operations with revision/state/transition-seq CAS |
+
+### RLM & Recursion
+| Tool | Description |
+|------|-------------|
+| `bb_rlm_load` | Load workspace files/glob/text into a handle with size stats and safety caps |
+| `bb_rlm_peek` | Search/slice/list a handle without dumping it wholesale (idempotent in Code Mode) |
+| `bb_rlm_handles` | List loaded handles or drop them to free memory |
+| `bb_llm_query` | Ask the worker model about a handle slice or literal text (optional background job) |
+| `bb_llm_query_batched` | Run independent sub-queries concurrently with per-item error isolation |
+| `bb_rlm_query` | Delegate to a bounded read-only recursive child session (or in-process fallback) |
+| `bb_rlm_wait` | Collect finished background jobs and list pending ones |
+| `bb_rlm_jobs` | List background jobs or cancel running ones |
+| `bb_rlm_advise` | Request advisor review and verdict (only when an advisor model is configured) |
 
 ### Subscriptions & Notifications
 | Tool | Description |

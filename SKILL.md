@@ -13,8 +13,9 @@ metadata:
     bb_connections, bb_link, bb_unlink,
     bb_subscribe, bb_unsubscribe, bb_list_subscriptions, bb_check_notifications, bb_notification_count, bb_mark_notification_read, bb_mark_all_read, bb_dismiss_notification,
     bb_loop_create, bb_loop_list, bb_loop_update, bb_loop_delete,
-    bb_workflow_create, bb_workflow_list, bb_workflow_delete, bb_workflow_claim, bb_workflow_transition, bb_workflow_revise
-  categories: agent, coordination, blackboard, knowledge-graph, workflow, automation
+    bb_workflow_create, bb_workflow_list, bb_workflow_delete, bb_workflow_claim, bb_workflow_transition, bb_workflow_revise,
+    bb_rlm_load, bb_rlm_peek, bb_rlm_handles, bb_llm_query, bb_llm_query_batched, bb_rlm_query, bb_rlm_wait, bb_rlm_jobs, bb_rlm_advise
+  categories: agent, coordination, blackboard, knowledge-graph, workflow, automation, rlm, recursion
 ---
 
 # YAMS Blackboard Skill (OpenCode V2)
@@ -125,6 +126,19 @@ bb_claim_task({ task_id: "t-abc123", agent_id: "fixer" })
 | `bb_workflow_claim` | Claim or renew the current execution lease |
 | `bb_workflow_transition` | Advance by a declared outcome with evidence |
 | `bb_workflow_revise` | Apply typed changes with revision/state/transition CAS |
+
+### RLM & Recursion
+| Tool | Description |
+|------|-------------|
+| `bb_rlm_load` | Load workspace files/globs/text into a handle |
+| `bb_rlm_peek` | Regex search, slice, or list files in a handle |
+| `bb_rlm_handles` | List or drop loaded handles |
+| `bb_llm_query` | Ask the configured worker model (optionally in background) |
+| `bb_llm_query_batched` | Run independent worker sub-queries concurrently |
+| `bb_rlm_query` | Delegate to a bounded read-only recursive child |
+| `bb_rlm_wait` | Collect finished background jobs |
+| `bb_rlm_jobs` | List or cancel background jobs |
+| `bb_rlm_advise` | Request advisor review (only when advisor configured) |
 
 ### Subscriptions & Notifications
 | Tool | Description |
