@@ -1,344 +1,255 @@
-# YAMS Blackboard Plugin - Schema Design
+# YAMS Blackboard Plugin v2 — Design
 
 ## Overview
 
-This plugin implements a **blackboard architecture** for agent-to-agent communication using YAMS as the shared memory store. Agents post findings, claim tasks, and discover each other's work through structured queries.
+The blackboard plugin lets OpenCode V2 agents coordinate through shared YAMS
+memory: register identities, publish findings, claim tasks, group work into
+contexts, subscribe to events, and explore graph relationships.
 
-## Core Entities
+The plugin talks directly to the local YAMS daemon over its framed protobuf
+Unix-socket IPC transport. It does not shell out to the `yams` CLI.
 
-### 1. Agent Card
+## Storage Model
 
-Agents self-register their identity and capabilities. This enables:
-- Capability-based task routing
-- Agent discovery for collaboration
-- Audit trail of who contributed what
+Every blackboard entity is one YAMS document:
 
-```typescript
-interface AgentCard {
-  id: string                    // Unique identifier, e.g., "security-scanner"
-  name: string                  // Human-readable name
-  capabilities: string[]        // What this agent can do
-  version?: string              // Agent version
-  registered_at: string         // ISO timestamp
-  status: "active" | "idle" | "offline"
-}
-```
+- **Immutable content** — canonical JSON body and identity, stored once at
+  creation (`expect_hash: "none"` + `wait_for_processing: true`).
+- **Mutable metadata** — lifecycle fields, filter keys, and a monotonic
+  `bb_rev` token.
+- **Tags** — hierarchical filters mirrored from categorical fields so list and
+  search queries stay cheap.
 
-**Storage**: `agents/{agent_id}.json`
-**Tags**: `agent, capability:{cap1}, capability:{cap2}`
-
----
-
-### 2. Finding
-
-The core unit of agent communication. Findings are discoveries, observations, or outputs that other agents may want to know about.
-
-```typescript
-interface Finding {
-  // Identity
-  id: string                    // Auto-generated: f-{timestamp}-{random}
-  agent_id: string              // Who produced this
-
-  // Classification
-  topic: string                 // Category: security, performance, bug, architecture, refactor, test, doc
-  title: string                 // Brief summary (< 100 chars)
-
-  // Content
-  content: string               // Full details (markdown)
-
-  // Confidence & Priority
-  confidence: number            // 0.0 - 1.0, how certain the agent is
-  severity?: "info" | "low" | "medium" | "high" | "critical"
-
-  // Context & Relationships
-  context_id?: string           // Groups related findings (e.g., a task ID)
-  references?: Reference[]      // Links to code, docs, other findings
-  parent_id?: string            // For threaded/reply findings
-
-  // Lifecycle
-  status: "draft" | "published" | "acknowledged" | "resolved" | "rejected"
-  created_at: string            // ISO timestamp
-  updated_at?: string
-  resolved_by?: string          // Agent that resolved this
-  resolution?: string           // How it was resolved
-
-  // Persistence
-  scope: "session" | "persistent"  // Default: persistent
-  ttl?: number                  // Optional TTL in seconds (for session-scoped)
-
-  // Arbitrary metadata
-  metadata?: Record<string, string>
-}
-
-interface Reference {
-  type: "file" | "url" | "finding" | "task" | "symbol"
-  target: string                // Path, URL, ID, or symbol name
-  label?: string                // Human-readable label
-  line_start?: number           // For file references
-  line_end?: number
-}
-```
-
-**Storage**: `findings/{topic}/{id}.md` (with YAML frontmatter)
-**Tags**: `finding, agent:{id}, topic:{topic}, severity:{sev}, scope:{scope}, status:{status}`
-
----
-
-### 3. Task
-
-For coordinated workflows where agents need to claim work, track progress, and hand off results.
-
-```typescript
-interface Task {
-  // Identity
-  id: string                    // Auto-generated: t-{timestamp}-{random}
-
-  // Description
-  title: string                 // What needs to be done
-  description?: string          // Detailed requirements
-
-  // Classification
-  type: "analysis" | "fix" | "review" | "test" | "research" | "synthesis"
-  priority: 0 | 1 | 2 | 3 | 4   // 0 = critical, 4 = backlog
-
-  // Lifecycle
-  status: "pending" | "claimed" | "working" | "blocked" | "review" | "completed" | "failed" | "cancelled"
-
-  // Assignment
-  created_by: string            // Agent that created the task
-  assigned_to?: string          // Agent currently working on it
-  claimed_at?: string
-
-  // Dependencies
-  depends_on?: string[]         // Task IDs that must complete first
-  blocks?: string[]             // Task IDs waiting on this
-
-  // Results
-  findings?: string[]           // Finding IDs produced by this task
-  artifacts?: Artifact[]        // Output files/data
-
-  // Context
-  context_id?: string           // Groups related tasks
-  parent_task?: string          // For subtasks
-
-  // Timestamps
-  created_at: string
-  updated_at?: string
-  completed_at?: string
-
-  // Failure handling
-  error?: string                // Error message if failed
-  retry_count?: number
-  max_retries?: number
-}
-
-interface Artifact {
-  name: string
-  type: "file" | "data" | "report"
-  path?: string                 // YAMS path or local path
-  hash?: string                 // YAMS content hash
-  mime_type?: string
-}
-```
-
-**Storage**: `tasks/{id}.json`
-**Tags**: `task, type:{type}, status:{status}, priority:{p}, creator:{id}, assignee:{id}`
-
-**State Machine**:
-```
-                    ┌──────────────────────────────────────┐
-                    │                                      │
-                    ▼                                      │
-┌─────────┐    ┌─────────┐    ┌─────────┐    ┌─────────┐  │
-│ pending │───▶│ claimed │───▶│ working │───▶│ review  │──┤
-└─────────┘    └─────────┘    └─────────┘    └─────────┘  │
-     │              │              │              │        │
-     │              │              ▼              │        │
-     │              │         ┌─────────┐        │        │
-     │              └────────▶│ blocked │────────┘        │
-     │                        └─────────┘                 │
-     │                                                    │
-     │         ┌───────────┐    ┌─────────┐              │
-     └────────▶│ cancelled │    │completed│◀─────────────┘
-               └───────────┘    └─────────┘
-                                     ▲
-                                     │
-                               ┌─────────┐
-                               │ failed  │
-                               └─────────┘
-```
-
----
-
-### 4. Context
-
-Groups related findings and tasks into a coherent unit of work.
-
-```typescript
-interface Context {
-  id: string                    // Auto-generated or user-provided
-  name: string                  // Human-readable name
-  description?: string
-
-  // Aggregates
-  findings: string[]            // Finding IDs in this context
-  tasks: string[]               // Task IDs in this context
-  agents: string[]              // Agents that contributed
-
-  // Lifecycle
-  status: "active" | "completed" | "archived"
-  created_at: string
-  updated_at?: string
-
-  // Summary (for compaction)
-  summary?: string              // AI-generated summary
-  key_findings?: string[]       // Most important finding IDs
-}
-```
-
-**Storage**: `contexts/{id}.json`
-**Tags**: `context, status:{status}`
-
----
-
-## Naming Conventions
-
-### Tags
-
-All entities use hierarchical tags for efficient filtering:
-
-| Prefix | Purpose | Examples |
-|--------|---------|----------|
-| `agent:` | Source agent | `agent:security-scanner` |
-| `topic:` | Finding category | `topic:security`, `topic:performance` |
-| `severity:` | Finding severity | `severity:high`, `severity:critical` |
-| `status:` | Lifecycle state | `status:published`, `status:completed` |
-| `scope:` | Persistence | `scope:session`, `scope:persistent` |
-| `type:` | Task type | `type:fix`, `type:review` |
-| `priority:` | Task priority | `priority:0`, `priority:2` |
-| `ctx:` | Context grouping | `ctx:audit-2025-01` |
-| `capability:` | Agent capability | `capability:code-review` |
+Updates use `UpdateDocumentRequest` with
+`expect_metadata: { bb_rev: "<current>" }`. On `Conflict`, the data layer
+re-reads the latest document, recomputes the mutation, and retries. This makes
+task claims and lifecycle transitions atomic across concurrent agents.
 
 ### Paths
 
 ```
-agents/{agent_id}.json
-findings/{topic}/{finding_id}.md
-tasks/{task_id}.json
-contexts/{context_id}.json
+blackboard/agents/{id}.json
+blackboard/findings/{id}.json
+blackboard/tasks/{id}.json
+blackboard/contexts/{id}.json
+blackboard/subscriptions/{id}.json
+blackboard/notifications/{id}.json
+blackboard/contexts/{contextId}/{manifestId}.json
 ```
 
----
+IDs are URI-encoded path segments. Reads never rely on path shape alone; they
+resolve by `bb_id` metadata (with a legacy fallback by kind tag + JSON content
+id).
 
-## Compaction Behavior
+### Common metadata keys
 
-When OpenCode compacts a session, the plugin:
+| Key | Meaning |
+|-----|---------|
+| `owner` | Always `opencode` |
+| `bb_kind` | `agent`, `finding`, `task`, `context`, `subscription`, `notification`, `manifest` |
+| `bb_id` | Entity ID |
+| `bb_instance` | Plugin instance UUID |
+| `bb_rev` | Decimal revision used for CAS |
+| `bb_created_at` | ISO timestamp |
+| `bb_updated_at` | ISO timestamp |
+| `bb_status` | Current lifecycle status |
 
-1. **Queries active context** - Gets all findings/tasks in current context
-2. **Generates summary** - Uses structured template:
+### Kind-specific metadata
 
-```markdown
-## Blackboard Summary
+- **Agent**: `bb_name`, `bb_capabilities` (JSON array), `bb_version`,
+  `bb_registered_at`.
+- **Finding**: `bb_topic`, `bb_agent_id`, `bb_scope`, `bb_severity`,
+  `bb_context_id`, `bb_acknowledged_by`, `bb_acknowledged_at`, `bb_resolved_by`,
+  `bb_resolved_at`, `bb_resolution`.
+- **Task**: `bb_title`, `bb_type`, `bb_priority`, `bb_created_by`,
+  `bb_context_id`, `bb_assigned_to`, `bb_claimed_at`, `bb_findings` (JSON),
+  `bb_artifacts` (JSON), `bb_error`, `bb_retry_count`, `bb_completed_at`.
+- **Context**: `bb_name`, `bb_description`, `bb_findings` (JSON),
+  `bb_tasks` (JSON), `bb_agents` (JSON), `bb_summary`,
+  `bb_key_findings` (JSON).
+- **Subscription**: `bb_subscriber_id`, `bb_pattern_type`,
+  `bb_pattern_value`, `bb_expires_at`.
+- **Notification**: `bb_recipient_id`, `bb_event_type`, `bb_read_at`.
 
-### Agents Active
-- security-scanner: code-review, vuln-detection
-- performance-analyzer: profiling, optimization
+On read, an entity is reconstructed by overlaying metadata onto immutable
+content. A metadata value of `""` means the optional field is unset.
 
-### Key Findings ({count} total)
-- [HIGH] SQL injection in auth module (security-scanner, 0.95 confidence)
-- [MEDIUM] N+1 query in user list (performance-analyzer, 0.87 confidence)
-- ...
+### Tags
 
-### Tasks
-- [COMPLETED] Audit authentication flow (2 findings)
-- [WORKING] Fix SQL injection vulnerability (assigned: code-fixer)
-- [PENDING] Review performance optimizations (blocked by: t-xxx)
+| Tag | Used by |
+|-----|---------|
+| `inst:{instanceId}` | All entities |
+| `capability:{name}` | Agents |
+| `agent:{agentId}` | Findings |
+| `topic:{topic}` | Findings |
+| `severity:{severity}` | Findings |
+| `scope:{session\|persistent}` | Findings |
+| `ctx:{contextId}` | Findings, tasks, manifests |
+| `status:{status}` | Agents, findings, tasks, contexts, subscriptions, notifications |
+| `type:{taskType}` | Tasks |
+| `priority:{0-4}` | Tasks |
+| `creator:{agentId}` | Tasks |
+| `assignee:{agentId}` | Tasks |
+| `subscriber:{agentId}` | Subscriptions |
+| `pattern:{type}:{value}` | Subscriptions |
+| `recipient:{agentId}` | Notifications |
+| `event:{eventType}` | Notifications |
+| `archived:{session}` / `archived_at:{date}` | Archived session findings |
 
-### Unresolved Issues
-- Finding f-xxx still unacknowledged
-- Task t-yyy blocked for >1 hour
-```
+Status and assignee transitions remove old tags and add new tags in the same
+CAS update as their metadata keys.
 
-3. **Injects into context** - Adds summary to `output.context`
+## Entities
 
----
+### AgentCard
 
-## Session vs Persistent Scope
-
-| Aspect | Session-Scoped | Persistent |
-|--------|----------------|------------|
-| **Default** | No | Yes |
-| **Survives restart** | No | Yes |
-| **Use case** | Temporary scratch work | Long-term knowledge |
-| **Cleanup** | Auto on session end | Manual or TTL |
-| **Example** | Draft findings, WIP | Confirmed bugs, decisions |
-
-To make a finding session-scoped:
 ```typescript
-bb_post_finding({
-  // ...
-  scope: "session",
-  ttl: 3600  // Optional: auto-delete after 1 hour
-})
+interface AgentCard {
+  id: string
+  name: string
+  capabilities: string[]
+  version?: string
+  registered_at: string
+  status: "active" | "idle" | "offline"
+}
 ```
 
----
+Re-registering an existing agent ID updates mutable metadata/tags without
+replacing immutable content. Concurrent first registration converges via
+create-Conflict + update.
 
-## Tool Summary
+### Finding
 
-| Tool | Purpose |
-|------|---------|
-| `bb_register_agent` | Register agent identity and capabilities |
-| `bb_post_finding` | Publish a finding to the blackboard |
-| `bb_query_findings` | Filter findings by topic, agent, severity, etc. |
-| `bb_search_findings` | Semantic search across findings |
-| `bb_acknowledge_finding` | Mark a finding as seen/acknowledged |
-| `bb_resolve_finding` | Mark a finding as resolved |
-| `bb_create_task` | Create a new task |
-| `bb_claim_task` | Claim a pending task |
-| `bb_update_task` | Update task status/progress |
-| `bb_complete_task` | Mark task completed with results |
-| `bb_fail_task` | Mark task as failed |
-| `bb_get_ready_tasks` | Get tasks ready to work (no blockers) |
-| `bb_list_agents` | List registered agents |
-| `bb_create_context` | Create a new context grouping |
-| `bb_get_context_summary` | Get summary of a context |
-| `bb_recent_activity` | Get recent findings and task updates |
-
----
-
-## Example Workflow
-
+```typescript
+interface Finding {
+  id: string
+  agent_id: string
+  topic: "security" | "performance" | "bug" | "architecture" | "refactor" | "test" | "doc" | "dependency" | "accessibility" | "other"
+  title: string
+  content: string
+  confidence: number
+  severity?: "info" | "low" | "medium" | "high" | "critical"
+  status: "draft" | "published" | "acknowledged" | "resolved" | "rejected"
+  scope: "session" | "persistent"
+  context_id?: string
+  parent_id?: string
+  references?: Reference[]
+  created_at?: string
+  updated_at?: string
+  acknowledged_by?: string
+  acknowledged_at?: string
+  resolved_by?: string
+  resolved_at?: string
+  resolution?: string
+}
 ```
-1. Agents register on session start
-   bb_register_agent({ id: "scanner", capabilities: ["security", "lint"] })
-   bb_register_agent({ id: "fixer", capabilities: ["code-fix", "refactor"] })
 
-2. Scanner posts findings
-   bb_post_finding({
-     agent_id: "scanner",
-     topic: "security",
-     title: "XSS in user profile",
-     severity: "high",
-     confidence: 0.91
-   })
+`query_findings` filters single-severity queries daemon-side via
+`severity:{x}`; multi-severity arrays and `min_confidence` filter client-side
+with paginated hydration until the requested page is filled or exhausted.
 
-3. Coordinator creates task
-   bb_create_task({
-     title: "Fix XSS vulnerability",
-     type: "fix",
-     priority: 1,
-     context_id: "security-audit"
-   })
+### Task
 
-4. Fixer claims and works
-   bb_claim_task({ task_id: "t-xxx", agent_id: "fixer" })
-   bb_update_task({ task_id: "t-xxx", status: "working" })
-
-5. Fixer completes with finding
-   bb_post_finding({ ..., context_id: "security-audit", parent_id: "f-original" })
-   bb_complete_task({ task_id: "t-xxx", findings: ["f-fix"] })
-
-6. Original finding resolved
-   bb_resolve_finding({ finding_id: "f-original", resolved_by: "fixer", resolution: "Fixed in PR #123" })
+```typescript
+interface Task {
+  id: string
+  title: string
+  description?: string
+  type: "analysis" | "fix" | "review" | "test" | "research" | "synthesis"
+  priority: 0 | 1 | 2 | 3 | 4
+  status: "pending" | "claimed" | "working" | "blocked" | "review" | "completed" | "failed" | "cancelled"
+  created_by: string
+  assigned_to?: string
+  claimed_at?: string
+  depends_on?: string[]
+  blocks?: string[]
+  findings?: string[]
+  artifacts?: Artifact[]
+  context_id?: string
+  parent_task?: string
+  error?: string
+  retry_count?: number
+  max_retries?: number
+  created_at?: string
+  updated_at?: string
+  completed_at?: string
+}
 ```
+
+Claiming requires `status === "pending"` inside the CAS retry; only one
+concurrent claimant succeeds. `get_ready_tasks` checks that all `depends_on`
+tasks are `completed`.
+
+### Context
+
+Grouping entity with mutable `findings`, `tasks`, `agents`, `status`,
+`summary`, and `key_findings`. Context summaries include active agents,
+unresolved findings, active tasks, and blocked tasks.
+
+### Compaction Manifest
+
+Generated during compaction and persisted as a `manifest` document:
+
+```typescript
+interface CompactionManifest {
+  contextId: string
+  timestamp: string
+  findingIds: Array<{ id: string; topic: string; severity?: string; status: string; confidence: number }>
+  taskIds: Array<{ id: string; type: string; status: string; priority: number }>
+  agentIds: string[]
+  stats: {
+    totalFindings: number
+    unresolvedFindings: number
+    activeTasks: number
+    blockedTasks: number
+  }
+}
+```
+
+### Subscription & Notification
+
+Subscriptions match events by `topic`, `entity`, `agent`, `status`, or
+`context`. Optional filters enforce `severity`, `min_confidence`, and
+`exclude_self` (default `true`). Subscriptions and notifications are scoped to
+the plugin instance.
+
+Events include `confidence` for findings, so `min_confidence` and severity
+filters reject events that omit matching values.
+
+## Search, Grep, and Graph
+
+- `search` uses daemon `SearchRequest` with explicit `search_type: "hybrid"`,
+  filtered by blackboard kind tags (and optional instance tag).
+- `grep` uses daemon `GrepRequest` with `regex_only`, `match_all_tags`, and
+  explicit `max_matches`; results are grouped by document path.
+- `bb_connections` resolves entity IDs via metadata, then queries
+  `GraphQueryRequest` using `document_hash` (resolved ID/hash), `node_key` (KG
+  node key like `entity:einstein`), or `document_name` (path).
+- `bb_link`/`bb_unlink` use `GraphLinkRequest`/`GraphUnlinkRequest` with
+  namespace `opencode-blackboard` and the plugin workspace directory as `cwd`.
+  Blackboard IDs are resolved to document hashes; paths, hash prefixes, and KG
+  node keys are passed to the daemon for its own resolution/ambiguity checks.
+  `properties.ns` and `properties.note` may not conflict with the namespace or
+  `note` argument.
+
+## Legacy Backfill
+
+Documents created before v2 metadata keys existed may have only `owner=opencode`
+and a kind tag. Lists/counts filter by `owner=opencode` plus the kind tag so
+these documents remain visible. On mutation, missing common metadata (`bb_kind`,
+`bb_id`, `bb_instance`, `bb_rev`, `bb_status`, timestamps) is inferred from
+tags/content and written once (an unguarded write because YAMS CAS cannot match
+an absent key); subsequent updates use normal `bb_rev` CAS. Non-numeric legacy
+`bb_rev` normalization is guarded by `expect_metadata` and retries on conflict.
+
+## OpenCode V2 Integration
+
+- `Plugin.define({ id: "yams-blackboard", setup(ctx) })`.
+- All 34 tools register in a single `ctx.tool.transform` pass; the returned
+  registration and compaction hook registration are disposed during cleanup.
+- `ctx.session.hook("compaction", event)` archives session-scoped findings for
+  this instance, then appends summary markdown and
+  `<!-- BLACKBOARD_MANIFEST:... -->` to `event.system`. Hook errors are swallowed
+  so compaction is never blocked.
+- The daemon client connects lazily and multiplexes requests by protobuf
+  `request_id`, with typed timeout/abort/error handling.

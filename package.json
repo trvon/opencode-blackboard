@@ -15,8 +15,10 @@
     "proto:generate": "buf generate",
     "build": "npm run proto:generate && tsc -p tsconfig.build.json",
     "typecheck": "npm run proto:generate && tsc --noEmit",
-    "test": "npm run proto:generate && node scripts/run-tests.mjs",
-    "test:integration": "YAMS_INTEGRATION=1 npm test"
+    "test": "npm run proto:generate && node scripts/run-tests.mjs"
+  },
+  "engines": {
+    "node": ">=22"
   },
   "files": [
     "dist",

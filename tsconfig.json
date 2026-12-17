@@ -16,5 +16,5 @@
     "allowSyntheticDefaultImports": true
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"],
-  "exclude": ["node_modules", "dist", ".test-build", "__tests__", "*.js", "index.ts", "blackboard.ts", "types.ts"]
+  "exclude": ["node_modules", "dist", ".test-build", "*.js"]
 }

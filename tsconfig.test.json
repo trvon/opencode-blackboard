@@ -8,5 +8,5 @@
     "declarationMap": false
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"],
-  "exclude": ["node_modules", "dist", ".test-build", "__tests__"]
+  "exclude": ["node_modules", "dist", ".test-build"]
 }

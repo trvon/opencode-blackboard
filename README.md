@@ -1,31 +1,35 @@
-# YAMS Blackboard Plugin for OpenCode
+# YAMS Blackboard Plugin for OpenCode V2
 
 Shared blackboard for multi-agent coordination. Agents post findings, claim tasks, and discover each other's work through [YAMS](https://github.com/trvon/yams).
 
 > [!WARNING]
 > **Experimental Software**
 >
-> Under active development. APIs may change without notice. Requires YAMS v0.8.1+.
+> Under active development. APIs may change without notice. Requires OpenCode V2 (`@opencode/plugin` 2.x) and a YAMS daemon with graph link/unlink IPC support (v0.25+).
 
 ## Features
-- [Blackboard pattern](https://en.wikipedia.org/wiki/Blackboard_system) for agent-to-agent communication via shared memory
-- Findings with severity, confidence, topics, and lifecycle states (draft/published/acknowledged/resolved)
-- Task coordination with claim-based assignment, dependencies, and priority
-- Context grouping for related findings and tasks
-- Automatic compaction hooks — blackboard state survives session compression
-- All writes tagged `owner=opencode` for cross-agent discovery
+
+- **Direct daemon IPC** — talks to the YAMS daemon over its protobuf/Unix-socket transport; no `yams` CLI subprocesses
+- **Metadata-backed state** — immutable JSON documents hold identity/body, mutable lifecycle fields live in YAMS metadata with `bb_rev` CAS updates
+- **Findings** with severity, confidence, topics, references, and lifecycle states (`draft`/`published`/`acknowledged`/`resolved`/`rejected`)
+- **Task coordination** with claim-based assignment, dependencies, priority, findings, and artifacts
+- **Context grouping** for related findings and tasks
+- **Search and grep** across blackboard content via daemon search/grep RPCs
+- **Graph integration** — `bb_connections` reads YAMS graph relationships; `bb_link`/`bb_unlink` manage edges owned by the `opencode-blackboard` namespace
+- **Subscriptions and notifications** for event-driven agent coordination
+- **Compaction recovery** — injects a context summary and manifest into the compaction request's system context
 
 ```
 ┌─────────────────────────────────────────────────────┐
 │                   YAMS BLACKBOARD                   │
 │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  │
-│  │  Findings   │  │   Tasks     │  │   Context   │  │
-│  │  (tagged)   │  │  (status)   │  │   (graph)   │  │
+│  │  Findings   │  │   Tasks     │  │  Contexts   │  │
+│  │  (metadata) │  │  (metadata) │  │  (metadata) │  │
 │  └─────────────┘  └─────────────┘  └─────────────┘  │
 └─────────────────────────────────────────────────────┘
-        ▲ write            ▲ write           │ read
-        │                  │                 ▼
-   ┌────┴────┐        ┌────┴────┐       ┌────────────┐
+        ▲ direct socket IPC (protobuf)
+        │
+   ┌────┴────┐        ┌─────────┐       ┌────────────┐
    │ Agent A │        │ Agent B │       │   Agent C  │
    │ (scan)  │        │ (review)│       │(synthesize)│
    └─────────┘        └─────────┘       └────────────┘
@@ -41,16 +45,44 @@ yams daemon start
 yams status  # Should show "running"
 ```
 
-### 2. OpenCode config
+The daemon socket is resolved with the same precedence as YAMS itself: `YAMS_DAEMON_SOCKET` / `YAMS_DAEMON_SOCKET_PATH`, `daemon.socket_path` in `config.toml`, then the platform default. You can also pass `socketPath` in plugin options.
+
+### 2. OpenCode V2 config
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["yams-blackboard"]
+  "plugins": ["yams-blackboard"]
 }
 ```
 
-OpenCode installs npm plugins automatically at startup.
+OpenCode installs npm plugins automatically at startup. Configure options with the object form:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "yams-blackboard",
+      "options": {
+        "defaultScope": "persistent",
+        "requestTimeoutMs": 30000,
+        "connectTimeoutMs": 5000
+      }
+    }
+  ]
+}
+```
+
+Supported options:
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `socketPath` | YAMS resolution | Explicit daemon socket path |
+| `requestTimeoutMs` | `30000` | Per-request IPC timeout |
+| `connectTimeoutMs` | `5000` | Socket connect timeout |
+| `defaultScope` | `"persistent"` | Finding scope when `bb_post_finding` omits `scope` |
+| `instanceId` | random UUID | Instance tag used for scoping and subscriptions |
 
 ## Tools
 
@@ -65,7 +97,7 @@ OpenCode installs npm plugins automatically at startup.
 |------|-------------|
 | `bb_post_finding` | Post finding to blackboard |
 | `bb_query_findings` | Query by topic, agent, severity, context |
-| `bb_search_findings` | Semantic search across findings |
+| `bb_search_findings` | Semantic/hybrid search across findings |
 | `bb_get_finding` | Get full finding details |
 | `bb_acknowledge_finding` | Mark as acknowledged |
 | `bb_resolve_finding` | Mark as resolved with explanation |
@@ -75,21 +107,46 @@ OpenCode installs npm plugins automatically at startup.
 |------|-------------|
 | `bb_create_task` | Create task for agents to claim |
 | `bb_get_ready_tasks` | Get pending tasks with met dependencies |
-| `bb_claim_task` | Claim a pending task |
-| `bb_update_task` | Update task status |
+| `bb_claim_task` | Atomically claim a pending task |
+| `bb_update_task` | Update task status, error, findings, artifacts |
 | `bb_complete_task` | Mark completed with findings/artifacts |
 | `bb_fail_task` | Mark failed with error |
-| `bb_query_tasks` | Query by type, status, assignee |
+| `bb_query_tasks` | Query by type, status, priority, assignee |
+
+### Search
+| Tool | Description |
+|------|-------------|
+| `bb_search_tasks` | Semantic/hybrid search across tasks |
+| `bb_search` | Unified search across findings and tasks |
+| `bb_grep` | Regex search across finding/task content |
 
 ### Context & Utility
 | Tool | Description |
 |------|-------------|
 | `bb_create_context` | Group related findings/tasks |
-| `bb_get_context_summary` | Summary of context state |
+| `bb_get_context_summary` | Markdown summary of context state |
 | `bb_set_context` | Set current working context |
-| `bb_recent_activity` | Recent findings and task updates |
+| `bb_recent_activity` | Recent findings and tasks |
 | `bb_stats` | Blackboard statistics |
-| `bb_connections` | Explore graph connections |
+| `bb_connections` | Explore graph connections for an entity/path/key |
+
+### Graph
+| Tool | Description |
+|------|-------------|
+| `bb_link` | Create a typed edge (`opencode-blackboard` namespace) |
+| `bb_unlink` | Remove a previously created typed edge |
+
+### Subscriptions & Notifications
+| Tool | Description |
+|------|-------------|
+| `bb_subscribe` | Subscribe to matching finding/task events |
+| `bb_unsubscribe` | Cancel an active subscription |
+| `bb_list_subscriptions` | List active subscriptions |
+| `bb_check_notifications` | Fetch unread notifications |
+| `bb_notification_count` | Count unread/total notifications |
+| `bb_mark_notification_read` | Mark one notification read |
+| `bb_mark_all_read` | Mark all notifications read |
+| `bb_dismiss_notification` | Dismiss a notification |
 
 ## Quick Start
 
@@ -114,72 +171,37 @@ bb_resolve_finding({
 })
 ```
 
-## Schemas
-
-### Finding
-```typescript
-interface Finding {
-  id: string
-  agent_id: string
-  topic: "security" | "performance" | "bug" | "architecture" | "refactor" | "test" | "doc" | "dependency" | "accessibility" | "other"
-  title: string
-  content: string           // markdown
-  confidence: number        // 0.0–1.0
-  severity?: "info" | "low" | "medium" | "high" | "critical"
-  status: "draft" | "published" | "acknowledged" | "resolved" | "rejected"
-  scope: "session" | "persistent"
-  context_id?: string
-  references?: Reference[]
-}
-```
-
-### Task
-```typescript
-interface Task {
-  id: string
-  title: string
-  type: "analysis" | "fix" | "review" | "test" | "research" | "synthesis"
-  priority: 0 | 1 | 2 | 3 | 4  // 0=critical, 4=backlog
-  status: "pending" | "claimed" | "working" | "blocked" | "review" | "completed" | "failed"
-  created_by: string
-  assigned_to?: string
-  depends_on?: string[]
-}
-```
-
-See [DESIGN.md](./DESIGN.md) for complete schema documentation.
-
-## Lifecycle Hooks
-
-- `session.created` — starts a YAMS session for the conversation
-- `experimental.session.compacting` — injects blackboard summary before compaction prompt
-- `session.compacted` — injects blackboard summary into compaction context
-
 ## Compaction
 
-Blackboard state is automatically pushed into `output.context` during compaction. To manually retrieve shared context:
+During OpenCode V2 compaction, the plugin:
 
-```bash
-yams list --owner opencode --since 24h --limit 20 --format json --match-all-tags
-```
+1. Archives session-scoped findings created by this instance.
+2. Builds a markdown summary plus a `BLACKBOARD_MANIFEST` JSON comment.
+3. Appends both to the compaction request's system context.
 
-## Persistence
+To inspect blackboard state directly, use `bb_get_context_summary`, `bb_stats`, or `bb_query_findings`.
 
-Findings are persistent by default (survive across sessions). Use `scope: "session"` for temporary data:
+## Persistence & Scoping
 
-```typescript
-bb_post_finding({ ..., scope: "session", ttl: 3600 })
-```
+- Findings are persistent by default. Use `scope: "session"` (or `defaultScope: "session"`) for temporary data.
+- Agents, findings, and tasks are discoverable across plugin instances by default; pass `instance_id` to filter.
+- Subscriptions and notifications are scoped to the current plugin instance.
+- Task claims and lifecycle transitions use optimistic CAS (`expect_metadata: bb_rev`) so concurrent agents cannot double-claim.
+- Graph links created by the plugin use the `opencode-blackboard` namespace.
+
+See [DESIGN.md](./DESIGN.md) for the metadata schema and storage model.
 
 ## Development
 
 ```bash
-bun install        # Install dependencies
-bun run build      # Compile to index.js
-bun run typecheck  # Type check
-bun test           # Unit tests
-bun run test:integration  # Integration tests (requires YAMS daemon)
+npm install
+npm run proto:generate  # Regenerate src/daemon/proto/ipc_envelope_pb.ts from proto/
+npm run typecheck
+npm test
+npm run build            # Compile to dist/
 ```
+
+The vendored `proto/ipc_envelope.proto` must stay in sync with YAMS's `include/yams/daemon/ipc/proto/ipc_envelope.proto`.
 
 ## Troubleshooting
 
@@ -188,9 +210,10 @@ yams daemon start  # "YAMS daemon not running"
 yams status        # Verify daemon is up
 ```
 
-**Plugin not loading:** Check `opencode.json` has `"plugin": ["yams-blackboard"]`, restart OpenCode.
-
-**Tools not appearing:** Start a new session — tools register on `session.created`.
+- **Plugin not loading**: OpenCode V2 uses `plugins` (not `plugin`). Check the OpenCode server log for plugin load errors.
+- **Tools not appearing**: Tools register when the plugin loads; reload OpenCode or check `ctx.tool.list()` / server diagnostics.
+- **Graph link/unlink errors**: An older daemon returns `InvalidData: Unsupported or empty Envelope payload`; upgrade YAMS to a build with graph link/unlink IPC.
+- **Socket paths**: Check `YAMS_DAEMON_SOCKET` / `daemon.socket_path` or set the plugin's `socketPath` option.
 
 ## License
 
