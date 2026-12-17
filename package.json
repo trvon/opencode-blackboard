@@ -1,6 +1,6 @@
 {
   "name": "yams-blackboard",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "YAMS Blackboard plugin for OpenCode - agent-to-agent communication via shared memory over direct daemon IPC",
   "repository": {
     "type": "git",
