@@ -35,6 +35,9 @@ blackboard/contexts/{id}.json
 blackboard/subscriptions/{id}.json
 blackboard/notifications/{id}.json
 blackboard/contexts/{contextId}/{manifestId}.json
+blackboard/loops/{id}.json
+blackboard/workflows/{id}.json
+blackboard/workflows/{id}/revisions/{revision}.json
 ```
 
 IDs are URI-encoded path segments. Reads never rely on path shape alone; they
@@ -46,7 +49,7 @@ id).
 | Key | Meaning |
 |-----|---------|
 | `owner` | Always `opencode` |
-| `bb_kind` | `agent`, `finding`, `task`, `context`, `subscription`, `notification`, `manifest` |
+| `bb_kind` | `agent`, `finding`, `task`, `context`, `subscription`, `notification`, `manifest`, `loop`, `workflow`, `workflow_revision` |
 | `bb_id` | Entity ID |
 | `bb_instance` | Plugin instance UUID |
 | `bb_rev` | Decimal revision used for CAS |
@@ -70,6 +73,18 @@ id).
 - **Subscription**: `bb_subscriber_id`, `bb_pattern_type`,
   `bb_pattern_value`, `bb_expires_at`.
 - **Notification**: `bb_recipient_id`, `bb_event_type`, `bb_read_at`.
+- **Loop**: `bb_session_id`, `bb_trigger_type` (`dynamic`/`cron`/`event`),
+  `bb_schedule`, `bb_event_type`, `bb_next_fire_at`, `bb_expires_at`,
+  `bb_max_fires`, `bb_fire_count`, `bb_iteration`, `bb_awaiting_update`,
+  `bb_last_nudged_iteration`, `bb_last_fired_at`,
+  `bb_dynamic_state`, `bb_dynamic_metrics`, `bb_recurring`.
+- **Workflow**: `bb_session_id`, `bb_definition_json`,
+  `bb_definition_revision`, `bb_workflow_state_json` (current state,
+  transition sequence, execution ID/status, lease, attempts, last transition),
+  `bb_next_fire_at`, `bb_expires_at`, `bb_max_fires`, `bb_fire_count`,
+  `bb_last_nudged_key`, `bb_pause_kind`/`bb_pause_reason`.
+- **Workflow revision**: `bb_workflow_id`, `bb_definition_revision`; content is
+  an immutable snapshot of the revised definition, reason, and changes.
 
 On read, an entity is reconstructed by overlaying metadata onto immutable
 content. A metadata value of `""` means the optional field is unset.
@@ -85,7 +100,10 @@ content. A metadata value of `""` means the optional field is unset.
 | `severity:{severity}` | Findings |
 | `scope:{session\|persistent}` | Findings |
 | `ctx:{contextId}` | Findings, tasks, manifests |
-| `status:{status}` | Agents, findings, tasks, contexts, subscriptions, notifications |
+| `status:{status}` | Agents, findings, tasks, contexts, subscriptions, notifications, loops, workflows |
+| `session:{sessionId}` | Loops, workflows |
+| `workflow:{workflowId}` | Workflow revisions |
+| `state:{stateId}` | Workflows |
 | `type:{taskType}` | Tasks |
 | `priority:{0-4}` | Tasks |
 | `creator:{agentId}` | Tasks |

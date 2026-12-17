@@ -1,8 +1,10 @@
 import type { Plugin } from "@opencode/plugin"
 
 import type { YamsBlackboard } from "./blackboard.js"
+import { ControllerRuntime } from "./controllers/runtime.js"
 import { registerAgentTools } from "./tools/agents.js"
 import { registerContextTools } from "./tools/context.js"
+import { registerControllerTools } from "./tools/controllers.js"
 import { registerFindingTools } from "./tools/findings.js"
 import { registerSearchTools } from "./tools/search.js"
 import { registerSubscriptionTools } from "./tools/subscriptions.js"
@@ -15,7 +17,9 @@ export async function registerBlackboardPlugin(
   blackboard: YamsBlackboard,
   state: BlackboardToolState = {},
 ): Promise<() => Promise<void>> {
-  const runtime = { blackboard, state }
+  const controllers = new ControllerRuntime(ctx, blackboard)
+  await controllers.start()
+  const runtime = { blackboard, state, controllers }
   const toolRegistration = await ctx.tool.transform((editor) => {
     registerAgentTools(editor, runtime)
     registerFindingTools(editor, runtime)
@@ -24,6 +28,7 @@ export async function registerBlackboardPlugin(
     registerContextTools(editor, runtime)
     registerUtilityTools(editor, runtime)
     registerSubscriptionTools(editor, runtime)
+    registerControllerTools(editor, runtime)
   })
 
   const hookRegistration = await ctx.session.hook("compaction", async (event) => {
@@ -46,9 +51,13 @@ export async function registerBlackboardPlugin(
 
   return async () => {
     try {
-      await hookRegistration.dispose()
+      await controllers.stop()
     } finally {
-      await toolRegistration.dispose()
+      try {
+        await hookRegistration.dispose()
+      } finally {
+        await toolRegistration.dispose()
+      }
     }
   }
 }

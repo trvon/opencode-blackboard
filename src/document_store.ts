@@ -36,6 +36,9 @@ export type BlackboardKind =
   | "subscription"
   | "notification"
   | "manifest"
+  | "loop"
+  | "workflow"
+  | "workflow_revision"
 
 export const BLACKBOARD_OWNER = "opencode"
 
@@ -58,6 +61,9 @@ const DEFAULT_STATUS: Record<BlackboardKind, string> = {
   subscription: "active",
   notification: "unread",
   manifest: "published",
+  loop: "active",
+  workflow: "active",
+  workflow_revision: "published",
 }
 
 export interface StoredDocument<T = unknown> {
@@ -484,6 +490,9 @@ export class BlackboardDocumentStore {
       "subscription",
       "notification",
       "manifest",
+      "loop",
+      "workflow",
+      "workflow_revision",
     ]
     const tagKind = doc.tags.find((tag): tag is BlackboardKind =>
       (knownKinds as readonly string[]).includes(tag),

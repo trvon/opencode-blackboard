@@ -26,7 +26,10 @@ async function setupRuntime(
   const call = async (name: string, args: Record<string, unknown> = {}) => {
     const tool = tools.get(name)
     assert.ok(tool, `tool ${name} should be registered`)
-    const result = await tool.execute(args, { signal: new AbortController().signal })
+    const result = await tool.execute(args, {
+      sessionID: "session-test",
+      signal: new AbortController().signal,
+    })
     assert.equal(typeof result.content, "string")
     return result.content as string
   }
@@ -70,6 +73,16 @@ test("registers all legacy blackboard tools plus graph link/unlink tools", async
     "bb_mark_notification_read",
     "bb_mark_all_read",
     "bb_dismiss_notification",
+    "bb_loop_create",
+    "bb_loop_list",
+    "bb_loop_update",
+    "bb_loop_delete",
+    "bb_workflow_create",
+    "bb_workflow_list",
+    "bb_workflow_delete",
+    "bb_workflow_claim",
+    "bb_workflow_transition",
+    "bb_workflow_revise",
   ]
   for (const name of expected) {
     const tool = tools.get(name)

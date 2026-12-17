@@ -24,7 +24,8 @@
     "dist",
     "README.md",
     "DESIGN.md",
-    "SKILL.md"
+    "SKILL.md",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "dependencies": {
     "@bufbuild/protobuf": "^2.2.3",
