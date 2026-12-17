@@ -9,7 +9,29 @@ export type BlackboardToolEditor = Parameters<
 >[0]
 
 export interface BlackboardToolState {
-  currentContextId?: string
+  /** Current context ID keyed by OpenCode session ID. */
+  currentContextBySession?: Map<string, string>
+}
+
+export function sessionStateKey(sessionID: unknown): string {
+  return sessionID === undefined || sessionID === null ? "default" : String(sessionID)
+}
+
+export function getCurrentContextId(
+  state: BlackboardToolState,
+  sessionID: unknown,
+): string | undefined {
+  return state.currentContextBySession?.get(sessionStateKey(sessionID))
+}
+
+export function setCurrentContextId(
+  state: BlackboardToolState,
+  sessionID: unknown,
+  contextId: string,
+): void {
+  const key = sessionStateKey(sessionID)
+  if (!state.currentContextBySession) state.currentContextBySession = new Map()
+  state.currentContextBySession.set(key, contextId)
 }
 
 export interface BlackboardRuntime {

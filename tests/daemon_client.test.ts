@@ -431,6 +431,45 @@ test("concurrent requests are correlated by requestId", async (t) => {
   assert.equal(status.ready, true)
 })
 
+test("socket resolution is lazy and timeouts reset the connection", async (t) => {
+  const previousCanonical = process.env.YAMS_DAEMON_SOCKET
+  const previousCompat = process.env.YAMS_DAEMON_SOCKET_PATH
+  process.env.YAMS_DAEMON_SOCKET = "/tmp/yams-one.sock"
+  process.env.YAMS_DAEMON_SOCKET_PATH = "/tmp/yams-two.sock"
+  try {
+    let client: YamsDaemonClient | undefined
+    assert.doesNotThrow(() => {
+      client = new YamsDaemonClient()
+    })
+    await assert.rejects(() => client!.ping(), /Conflicting runtime path aliases/)
+    client!.dispose()
+  } finally {
+    if (previousCanonical === undefined) delete process.env.YAMS_DAEMON_SOCKET
+    else process.env.YAMS_DAEMON_SOCKET = previousCanonical
+    if (previousCompat === undefined) delete process.env.YAMS_DAEMON_SOCKET_PATH
+    else process.env.YAMS_DAEMON_SOCKET_PATH = previousCompat
+  }
+
+  let pings = 0
+  const daemon = new FakeDaemon((ctx) => {
+    if (ctx.envelope.payload.case !== "pingRequest") return
+    pings++
+    if (pings >= 2) daemon.respondPong(ctx, 99n, 4n)
+  })
+  await daemon.start()
+  t.after(() => daemon.stop())
+  const client = new YamsDaemonClient({
+    socketPath: daemon.socketPath,
+    requestTimeoutMs: 30,
+  })
+  t.after(() => client.dispose())
+  await assert.rejects(() => client.ping(), RequestTimeoutError)
+  assert.equal(client.isConnected, false)
+  const pong = await client.ping()
+  assert.equal(pong.serverTimeNs, 99n)
+  assert.equal(pong.roundTripMs, 4n)
+})
+
 test("timeout, abort, and connection failures surface typed errors", async () => {
   const daemon = new FakeDaemon(() => {})
   await daemon.start()
@@ -440,6 +479,7 @@ test("timeout, abort, and connection failures surface typed errors", async () =>
       requestTimeoutMs: 30,
     })
     await assert.rejects(() => client.ping(), RequestTimeoutError)
+    assert.equal(client.isConnected, false)
     client.dispose()
   } finally {
     await daemon.stop()

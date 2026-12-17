@@ -1,6 +1,11 @@
 import { z } from "zod"
 
-import type { BlackboardRuntime, BlackboardToolEditor } from "../tool_runtime.js"
+import {
+  getCurrentContextId,
+  setCurrentContextId,
+  type BlackboardRuntime,
+  type BlackboardToolEditor,
+} from "../tool_runtime.js"
 
 export function registerContextTools(
   editor: BlackboardToolEditor,
@@ -20,17 +25,19 @@ export function registerContextTools(
           .optional()
           .describe("Set as current context (default: true)"),
       }),
-      async execute(args) {
-        const context = await blackboard.createContext(
+      async execute(args, context) {
+        const created = await blackboard.createContext(
           args.id,
           args.name,
           args.description,
         )
-        if (args.set_current !== false) state.currentContextId = context.id
+        if (args.set_current !== false) {
+          setCurrentContextId(state, context.sessionID, created.id)
+        }
         return {
-          content: `Context created: ${context.id}
-Name: ${context.name}
-${context.description ? `Description: ${context.description}` : ""}
+          content: `Context created: ${created.id}
+Name: ${created.name}
+${created.description ? `Description: ${created.description}` : ""}
 ${args.set_current !== false ? "(Set as current context)" : ""}`,
         }
       },
@@ -45,8 +52,9 @@ ${args.set_current !== false ? "(Set as current context)" : ""}`,
           .optional()
           .describe("Context ID (defaults to current)"),
       }),
-      async execute(args) {
-        const contextId = args.context_id || state.currentContextId || "default"
+      async execute(args, context) {
+        const contextId =
+          args.context_id || getCurrentContextId(state, context.sessionID) || "default"
         return { content: await blackboard.getContextSummary(contextId) }
       },
     })
@@ -57,8 +65,8 @@ ${args.set_current !== false ? "(Set as current context)" : ""}`,
       input: z.object({
         context_id: z.string().min(1).describe("Context ID to set as current"),
       }),
-      async execute(args) {
-        state.currentContextId = args.context_id
+      async execute(args, context) {
+        setCurrentContextId(state, context.sessionID, args.context_id)
         return { content: `Current context set to: ${args.context_id}` }
       },
     })

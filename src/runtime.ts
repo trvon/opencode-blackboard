@@ -13,7 +13,7 @@ import { registerSearchTools } from "./tools/search.js"
 import { registerSubscriptionTools } from "./tools/subscriptions.js"
 import { registerTaskTools } from "./tools/tasks.js"
 import { registerUtilityTools } from "./tools/utility.js"
-import type { BlackboardToolState } from "./tool_runtime.js"
+import { getCurrentContextId, type BlackboardToolState } from "./tool_runtime.js"
 
 export async function registerBlackboardPlugin(
   ctx: Plugin.Context,
@@ -45,7 +45,7 @@ export async function registerBlackboardPlugin(
       // Compaction should proceed even if session archiving is unavailable.
     }
     try {
-      const contextId = state.currentContextId ?? "default"
+      const contextId = getCurrentContextId(state, event.sessionID) ?? "default"
       const { markdown, manifest } = await blackboard.getContextSummaryWithManifest(contextId)
       event.system.push({
         type: "text",

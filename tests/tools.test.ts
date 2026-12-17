@@ -23,11 +23,15 @@ async function setupRuntime(
   const state: BlackboardToolState = {}
   const { ctx, tools, hooks } = createFakePluginContext()
   await registerBlackboardPlugin(ctx, blackboard, state)
-  const call = async (name: string, args: Record<string, unknown> = {}) => {
+  const call = async (
+    name: string,
+    args: Record<string, unknown> = {},
+    sessionID = "session-test",
+  ) => {
     const tool = tools.get(name)
     assert.ok(tool, `tool ${name} should be registered`)
     const result = await tool.execute(args, {
-      sessionID: "session-test",
+      sessionID,
       signal: new AbortController().signal,
     })
     assert.equal(typeof result.content, "string")
@@ -117,10 +121,10 @@ test("agent, finding, task, context, search, grep, and utility tools execute end
     name: "Audit",
     description: "Security audit",
   }), /Context created: ctx-1/)
-  assert.equal(state.currentContextId, "ctx-1")
+  assert.equal(state.currentContextBySession?.get("session-test"), "ctx-1")
   assert.match(await call("bb_get_context_summary"), /Context: ctx-1/)
   await call("bb_set_context", { context_id: "ctx-2" })
-  assert.equal(state.currentContextId, "ctx-2")
+  assert.equal(state.currentContextBySession?.get("session-test"), "ctx-2")
   assert.match(await call("bb_get_context_summary"), /Context: ctx-2/)
   await call("bb_set_context", { context_id: "ctx-1" })
 
@@ -451,9 +455,39 @@ test("subscription and notification tools work with filters and mailbox actions"
   assert.equal(await call("bb_list_subscriptions", { agent_id: "watcher" }), "No active subscriptions.")
 })
 
-test("compaction hook archives session findings and injects summary plus manifest", async () => {
+test("current context and default context_id are isolated per session", async () => {
+  const { call, state } = await setupRuntime()
+  await call("bb_create_context", { id: "ctx-a", name: "A" }, "session-a")
+  await call("bb_create_context", { id: "ctx-b", name: "B" }, "session-b")
+  assert.equal(state.currentContextBySession?.get("session-a"), "ctx-a")
+  assert.equal(state.currentContextBySession?.get("session-b"), "ctx-b")
+  assert.match(await call("bb_get_context_summary", {}, "session-a"), /Context: ctx-a/)
+  assert.match(await call("bb_get_context_summary", {}, "session-b"), /Context: ctx-b/)
+
+  await call("bb_post_finding", {
+    agent_id: "scanner",
+    topic: "bug",
+    title: "A finding",
+    content: "in session a",
+  }, "session-a")
+  await call("bb_post_finding", {
+    agent_id: "scanner",
+    topic: "bug",
+    title: "B finding",
+    content: "in session b",
+  }, "session-b")
+  const inA = await call("bb_query_findings", {}, "session-a")
+  const inB = await call("bb_query_findings", {}, "session-b")
+  assert.match(inA, /A finding/)
+  assert.doesNotMatch(inA, /B finding/)
+  assert.match(inB, /B finding/)
+  assert.doesNotMatch(inB, /A finding/)
+})
+
+test("compaction hook archives only current-session findings and injects session context", async () => {
   const { blackboard, hooks, call } = await setupRuntime()
-  await call("bb_create_context", { id: "ctx-compact", name: "Compaction" })
+  await call("bb_set_context", { context_id: "ctx-compact" }, "session-1")
+  await call("bb_create_context", { id: "ctx-compact", name: "Compaction" }, "session-1")
   const sessionFinding = await blackboard.postFinding({
     agent_id: "scanner",
     topic: "bug",
@@ -461,6 +495,16 @@ test("compaction hook archives session findings and injects summary plus manifes
     content: "temporary",
     confidence: 0.8,
     scope: "session",
+    session_id: "session-1",
+  })
+  const otherFinding = await blackboard.postFinding({
+    agent_id: "scanner",
+    topic: "bug",
+    title: "Other session finding",
+    content: "still temporary",
+    confidence: 0.8,
+    scope: "session",
+    session_id: "session-2",
   })
   const hook = hooks.get("compaction")
   assert.ok(hook)
@@ -470,4 +514,5 @@ test("compaction hook archives session findings and injects summary plus manifes
   assert.match(event.system[0]!.text, /Blackboard Summary \(Context: ctx-compact\)/)
   assert.match(event.system[0]!.text, /BLACKBOARD_MANIFEST:/)
   assert.equal((await blackboard.getFinding(sessionFinding.id))!.scope, "persistent")
+  assert.equal((await blackboard.getFinding(otherFinding.id))!.scope, "session")
 })

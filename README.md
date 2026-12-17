@@ -23,7 +23,8 @@ This release ports the plugin to OpenCode V2 and replaces the old `yams` CLI she
 
 ## Breaking changes and migration
 
-- **OpenCode V2 only.** V1 plugin implementations do not run in V2. Update config from `"plugin"` to `"plugins"` (see [Install](#install)).
+- **OpenCode V2 only for 2.x.** V1 plugin implementations do not run in V2. Update config from `"plugin"` to `"plugins"` (see [Install](#install)).
+- **Still on OpenCode V1?** Pin the V1 line explicitly with `yams-blackboard@^1` (last V1 release: `1.7.3`); 2.x uses the V2 `@opencode/plugin` API and will not load in V1.
 - **Daemon IPC replaces the CLI.** The plugin never spawns `yams`; the daemon socket must be reachable (resolved like YAMS itself or via `socketPath`).
 - **v1 data compatibility.** Existing JSON-backed blackboard entities tagged with `owner=opencode` + kind tags remain visible, and missing v2 metadata is backfilled on mutation. Legacy v1 markdown finding files are not automatically converted.
 - **`defaultScope` now works through tools.** When `bb_post_finding` omits `scope`, the plugin option `defaultScope` applies (`"persistent"` by default); pass `scope` explicitly for a per-call override.

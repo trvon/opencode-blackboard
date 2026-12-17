@@ -7,6 +7,7 @@
  * metadata updated with CAS.
  */
 
+import { createHash, randomUUID } from "node:crypto"
 import { Plugin } from "@opencode/plugin"
 
 import { YamsBlackboard } from "./blackboard.js"
@@ -68,6 +69,57 @@ export type { YamsBlackboardOptions } from "./blackboard.js"
 export { registerBlackboardPlugin } from "./runtime.js"
 export type { BlackboardToolState } from "./tool_runtime.js"
 
+/**
+ * Resolve a stable instance ID across plugin reloads/restarts. Explicit
+ * configuration wins; otherwise persist an ID in OpenCode plugin storage and
+ * fall back to a workspace-derived ID when storage is unavailable.
+ */
+async function resolveStoredInstanceId(
+  ctx: Plugin.Context,
+  directory: string,
+): Promise<string | undefined> {
+  const storage = (
+    ctx as {
+      storage?: {
+        get?: (key: string) => Promise<unknown>
+        set?: (key: string, value: unknown) => Promise<void>
+      }
+    }
+  ).storage
+  if (typeof storage?.get !== "function" || typeof storage?.set !== "function") {
+    return undefined
+  }
+  const digest = createHash("sha256")
+    .update(`yams-blackboard:${directory}`)
+    .digest("hex")
+    .slice(0, 32)
+  const key = `instanceId:${digest}`
+  try {
+    const existing = await storage.get(key)
+    if (typeof existing === "string" && existing) return existing
+    const generated = randomUUID()
+    await storage.set(key, generated)
+    return generated
+  } catch {
+    return undefined
+  }
+}
+
+export async function resolveInstanceId(
+  ctx: Plugin.Context,
+  configured?: string,
+): Promise<string> {
+  if (configured) return configured
+  const directory = ctx.location?.directory ?? process.cwd()
+  const stored = await resolveStoredInstanceId(ctx, directory)
+  if (stored) return stored
+  const digest = createHash("sha256")
+    .update(`yams-blackboard:${directory}`)
+    .digest("hex")
+    .slice(0, 32)
+  return `dir-${digest}`
+}
+
 export const YamsBlackboardPlugin = Plugin.define({
   id: "yams-blackboard",
   async setup(ctx) {
@@ -79,12 +131,13 @@ export const YamsBlackboardPlugin = Plugin.define({
       requestTimeoutMs: options.requestTimeoutMs,
       connectTimeoutMs: options.connectTimeoutMs,
     })
+    const instanceId = await resolveInstanceId(ctx, options.instanceId)
     const blackboard = new YamsBlackboard(client, {
       defaultScope: options.defaultScope,
-      instanceId: options.instanceId,
+      instanceId,
       workspaceCwd: ctx.location?.directory,
     })
-    const state: { currentContextId?: string } = {}
+    const state = {}
     const disposeRegistrations = await registerBlackboardPlugin(
       ctx,
       blackboard,
