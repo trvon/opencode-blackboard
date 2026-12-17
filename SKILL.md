@@ -11,8 +11,10 @@ metadata:
     bb_search_tasks, bb_search, bb_grep,
     bb_create_context, bb_get_context_summary, bb_set_context, bb_recent_activity, bb_stats,
     bb_connections, bb_link, bb_unlink,
-    bb_subscribe, bb_unsubscribe, bb_list_subscriptions, bb_check_notifications, bb_notification_count, bb_mark_notification_read, bb_mark_all_read, bb_dismiss_notification
-  categories: agent, coordination, blackboard, knowledge-graph
+    bb_subscribe, bb_unsubscribe, bb_list_subscriptions, bb_check_notifications, bb_notification_count, bb_mark_notification_read, bb_mark_all_read, bb_dismiss_notification,
+    bb_loop_create, bb_loop_list, bb_loop_update, bb_loop_delete,
+    bb_workflow_create, bb_workflow_list, bb_workflow_delete, bb_workflow_claim, bb_workflow_transition, bb_workflow_revise
+  categories: agent, coordination, blackboard, knowledge-graph, workflow, automation
 ---
 
 # YAMS Blackboard Skill (OpenCode V2)
@@ -109,6 +111,20 @@ bb_claim_task({ task_id: "t-abc123", agent_id: "fixer" })
 | `bb_connections` | Explore connections for an entity ID, path, hash, or KG node key |
 | `bb_link` | Create a typed graph edge in the `opencode-blackboard` namespace |
 | `bb_unlink` | Remove a typed graph edge from the plugin namespace |
+
+### Loops & Workflows
+| Tool | Description |
+|------|-------------|
+| `bb_loop_create` | Create a dynamic, cron/interval, or OpenCode-event loop |
+| `bb_loop_list` | List loops with status, state, metrics, and next wake |
+| `bb_loop_update` | Continue, pause, or complete a dynamic loop |
+| `bb_loop_delete` | Pause or delete a loop |
+| `bb_workflow_create` | Create a durable workflow state machine |
+| `bb_workflow_list` | List workflows with state, lease, outcomes, and evidence |
+| `bb_workflow_delete` | Pause or delete a workflow |
+| `bb_workflow_claim` | Claim or renew the current execution lease |
+| `bb_workflow_transition` | Advance by a declared outcome with evidence |
+| `bb_workflow_revise` | Apply typed changes with revision/state/transition CAS |
 
 ### Subscriptions & Notifications
 | Tool | Description |

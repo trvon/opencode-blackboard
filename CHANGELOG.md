@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+* Add YAMS-backed loops and workflows (`bb_loop_*`, `bb_workflow_*`) with CAS lifecycle updates, leases, transitions, immutable workflow revisions, cron/interval and event scheduling, idle nudges, expiry/fire caps, and per-instance isolation.
+* Add `THIRD_PARTY_NOTICES.md` for MIT-licensed behavior adapted from pi-loop.
+
 ## 2.0.0 (2026-12-17)
 
 ### Breaking Changes

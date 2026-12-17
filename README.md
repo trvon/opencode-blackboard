@@ -16,8 +16,9 @@ This release ports the plugin to OpenCode V2 and replaces the old `yams` CLI she
 - **Metadata-backed CAS storage** — immutable JSON documents hold entity identity/body; mutable lifecycle state lives in YAMS metadata under a `bb_rev` optimistic CAS token, with mirrored tags for filtering.
 - **Graph integration** — `bb_connections` resolves blackboard IDs, paths, hashes, and KG node keys; `bb_link`/`bb_unlink` manage typed edges in the `opencode-blackboard` namespace over the new daemon IPC.
 - **Full tool parity** — all 32 legacy tools plus subscription/notification lifecycle are preserved, with new `bb_link`/`bb_unlink` tools.
+- **Durable loops and workflows** — YAMS-backed controllers for dynamic goal loops, cron/interval and OpenCode-event loops, plus leased workflow state machines with typed revisions. Controllers wake the owning session through OpenCode synthetic messages and scope scheduling cleanly per plugin instance.
 - **Concurrency safety** — task claims and lifecycle transitions retry on CAS conflict; concurrent first-time agent registration converges on one document.
-- **Clean lifecycle** — a single tool transform registers everything; tool and compaction-hook registrations are disposed alongside the daemon client on plugin unload.
+- **Clean lifecycle** — a single tool transform registers everything; tool, controller timers/event subscriptions, and compaction-hook registrations are disposed alongside the daemon client on plugin unload.
 
 ## Breaking changes and migration
 
@@ -37,6 +38,8 @@ This release ports the plugin to OpenCode V2 and replaces the old `yams` CLI she
 - **Search and grep** across blackboard content via daemon search/grep RPCs
 - **Graph integration** — `bb_connections` reads YAMS graph relationships; `bb_link`/`bb_unlink` manage edges owned by the `opencode-blackboard` namespace
 - **Subscriptions and notifications** for event-driven agent coordination
+- **Durable loops** — dynamic goal loops (idle-nudged once per iteration), cron/interval loops, and OpenCode event loops with expiry and fire caps
+- **Durable workflows** — declarative state machines with leases/claims, typed transitions, per-state attempt caps, optional state-local schedules, and immutable `workflow_revision` history
 - **Compaction recovery** — injects a context summary and manifest into the compaction request's system context
 
 ```
@@ -155,6 +158,20 @@ Supported options:
 |------|-------------|
 | `bb_link` | Create a typed edge (`opencode-blackboard` namespace) |
 | `bb_unlink` | Remove a previously created typed edge |
+
+### Loops & Workflows
+| Tool | Description |
+|------|-------------|
+| `bb_loop_create` | Create a durable dynamic, cron/interval, or event loop |
+| `bb_loop_list` | List loops with status, state, metrics, fire count, and next wake |
+| `bb_loop_update` | Continue (with saved state/metrics/next interval), pause, or complete a dynamic loop |
+| `bb_loop_delete` | Pause or soft-delete a loop |
+| `bb_workflow_create` | Create a workflow state machine from a version-1 JSON definition |
+| `bb_workflow_list` | List workflows with state, lease, allowed outcomes, and evidence |
+| `bb_workflow_delete` | Pause or soft-delete a workflow |
+| `bb_workflow_claim` | Claim or renew the current execution lease |
+| `bb_workflow_transition` | Advance by a declared outcome with bounded evidence |
+| `bb_workflow_revise` | Apply typed revision operations with revision/state/transition-seq CAS |
 
 ### Subscriptions & Notifications
 | Tool | Description |

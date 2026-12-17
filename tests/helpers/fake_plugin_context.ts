@@ -1,19 +1,29 @@
 import type { Plugin } from "@opencode/plugin"
 
+export interface FakePluginHarnessOptions {
+  onSynthetic?: (input: any) => Promise<void> | void
+  subscribe?: (options: any) => AsyncIterable<any>
+}
+
 export interface FakePluginHarness {
   ctx: Plugin.Context
   tools: Map<string, any>
   hooks: Map<string, (event: any) => Promise<void> | void>
   disposed: { tool: boolean; hook: boolean }
+  syntheticCalls: any[]
+  eventSubscriptions: any[]
   transformCalls: number
 }
 
 export function createFakePluginContext(
   options: Record<string, unknown> = {},
+  controls: FakePluginHarnessOptions = {},
 ): FakePluginHarness {
   const tools = new Map<string, any>()
   const hooks = new Map<string, (event: any) => Promise<void> | void>()
   const disposed = { tool: false, hook: false }
+  const syntheticCalls: any[] = []
+  const eventSubscriptions: any[] = []
   let transformCalls = 0
   const editor = {
     list: () => [...tools.values()],
@@ -50,9 +60,23 @@ export function createFakePluginContext(
         return {
           dispose: async () => {
             disposed.hook = true
-            hooks.delete(name)
+            if (hooks.get(name) === callback) hooks.delete(name)
           },
         }
+      },
+      synthetic: async (input: any) => {
+        await controls.onSynthetic?.(input)
+        syntheticCalls.push(input)
+        return { id: `msg_${syntheticCalls.length}` }
+      },
+    },
+    event: {
+      subscribe: (subscriptionOptions?: any) => {
+        eventSubscriptions.push(subscriptionOptions)
+        if (controls.subscribe) return controls.subscribe(subscriptionOptions)
+        return (async function* () {
+          // Test harness exposes no server event stream by default.
+        })()
       },
     },
   } as unknown as Plugin.Context
@@ -61,6 +85,8 @@ export function createFakePluginContext(
     tools,
     hooks,
     disposed,
+    syntheticCalls,
+    eventSubscriptions,
     get transformCalls() {
       return transformCalls
     },
