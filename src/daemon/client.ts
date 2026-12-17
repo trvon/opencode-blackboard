@@ -182,6 +182,8 @@ export interface GrepDocumentsInput {
   invertMatch?: boolean
   contextLines?: number
   maxMatches?: number
+  /** Cap on matches across all files; unset keeps the daemon's 20-match window, 0 is no cap. */
+  resultLimit?: number
   includePatterns?: string[]
   recursive?: boolean
   wholeWord?: boolean
@@ -924,6 +926,10 @@ export class YamsDaemonClient {
       invertMatch: input.invertMatch ?? false,
       contextLines: input.contextLines ?? 0,
       maxMatches: toBigIntInteger(input.maxMatches, "maxMatches", 0),
+      resultLimit:
+        input.resultLimit === undefined
+          ? undefined
+          : toBigIntInteger(input.resultLimit, "resultLimit", 0),
       includePatterns: input.includePatterns ?? [],
       recursive: input.recursive ?? true,
       wholeWord: input.wholeWord ?? false,
