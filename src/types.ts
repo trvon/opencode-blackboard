@@ -80,6 +80,7 @@ export const FindingSchema = z.object({
 
   // Context & Relationships
   context_id: z.string().optional().describe("Groups related findings"),
+  session_id: z.string().optional().describe("Session that created this finding"),
   references: z.array(ReferenceSchema).optional().describe("Links to code, docs, other findings"),
   parent_id: z.string().optional().describe("For threaded/reply findings"),
 

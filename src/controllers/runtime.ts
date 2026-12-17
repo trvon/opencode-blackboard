@@ -244,7 +244,11 @@ export class ControllerRuntime {
   async start(): Promise<void> {
     this.stopping = false
     this.hookRegistration = await this.ctx.session.hook("experimental.idle", async (event) => {
-      await this.handleIdle(event)
+      try {
+        await this.handleIdle(event)
+      } catch {
+        // Daemon outages must not fail idle transitions; the scheduler retries.
+      }
     })
     await this.reloadSchedule()
   }
@@ -783,7 +787,9 @@ export class ControllerRuntime {
     if (this.stopping || dueAt === undefined) return
     const delay = Math.max(0, Math.min(dueAt - Date.now(), 60_000))
     const timer = setTimeout(() => {
-      void this.tick().catch(() => {})
+      void this.tick().catch(() => {
+        void this.reloadSchedule().catch(() => {})
+      })
     }, delay)
     timer.unref?.()
     this.nextTimer = timer
@@ -798,7 +804,11 @@ export class ControllerRuntime {
       const due = Math.min(at, expiresAt)
       if (earliest === undefined || due < earliest) earliest = due
     }
-    const loops = await this.listLoops({ status: "active", ownedOnly: true }).catch(() => [])
+    let unavailable = false
+    const loops = await this.listLoops({ status: "active", ownedOnly: true }).catch(() => {
+      unavailable = true
+      return []
+    })
     for (const loop of loops) {
       consider(loop.expiresAt, loop.expiresAt)
       if (loop.expiresAt <= now) continue
@@ -814,7 +824,10 @@ export class ControllerRuntime {
         consider(loop.nextFireAt, loop.expiresAt)
       }
     }
-    const workflows = await this.listWorkflows({ status: "active", ownedOnly: true }).catch(() => [])
+    const workflows = await this.listWorkflows({ status: "active", ownedOnly: true }).catch(() => {
+      unavailable = true
+      return []
+    })
     for (const workflow of workflows) {
       consider(workflow.expiresAt, workflow.expiresAt)
       if (workflow.expiresAt <= now) continue
@@ -822,40 +835,47 @@ export class ControllerRuntime {
         consider(workflow.nextFireAt, workflow.expiresAt)
       }
     }
+    if (unavailable) {
+      // Retry loading persisted controllers after the daemon comes back.
+      consider(now + 5_000, now + 60_000)
+    }
     this.armNextTimer(earliest)
     await this.refreshEventSubscription()
   }
 
   async tick(now = Date.now()): Promise<void> {
     if (this.stopping) return
-    const loops = await this.listLoops({ status: "active", ownedOnly: true })
-    for (const loop of loops) {
-      if (loop.expiresAt <= now) {
-        await this.expireLoop(loop.id, now)
-        continue
+    try {
+      const loops = await this.listLoops({ status: "active", ownedOnly: true })
+      for (const loop of loops) {
+        if (loop.expiresAt <= now) {
+          await this.expireLoop(loop.id, now)
+          continue
+        }
+        if (loop.trigger.type === "cron" && loop.nextFireAt !== undefined && loop.nextFireAt <= now) {
+          await this.fireLoop(loop.id, now, "scheduler")
+        } else if (
+          loop.trigger.type === "dynamic" &&
+          loop.awaitingUpdate &&
+          loop.nextFireAt !== undefined &&
+          loop.nextFireAt <= now
+        ) {
+          await this.nudgeDynamicLoop(loop.id, now)
+        }
       }
-      if (loop.trigger.type === "cron" && loop.nextFireAt !== undefined && loop.nextFireAt <= now) {
-        await this.fireLoop(loop.id, now, "scheduler")
-      } else if (
-        loop.trigger.type === "dynamic" &&
-        loop.awaitingUpdate &&
-        loop.nextFireAt !== undefined &&
-        loop.nextFireAt <= now
-      ) {
-        await this.nudgeDynamicLoop(loop.id, now)
+      const workflows = await this.listWorkflows({ status: "active", ownedOnly: true })
+      for (const workflow of workflows) {
+        if (workflow.expiresAt <= now) {
+          await this.expireWorkflow(workflow.id, now)
+          continue
+        }
+        if (workflow.nextFireAt !== undefined && workflow.nextFireAt <= now) {
+          await this.fireWorkflowSchedule(workflow.id, now)
+        }
       }
+    } finally {
+      await this.reloadSchedule().catch(() => {})
     }
-    const workflows = await this.listWorkflows({ status: "active", ownedOnly: true })
-    for (const workflow of workflows) {
-      if (workflow.expiresAt <= now) {
-        await this.expireWorkflow(workflow.id, now)
-        continue
-      }
-      if (workflow.nextFireAt !== undefined && workflow.nextFireAt <= now) {
-        await this.fireWorkflowSchedule(workflow.id, now)
-      }
-    }
-    await this.reloadSchedule()
   }
 
   private async expireLoop(id: string, now: number): Promise<void> {

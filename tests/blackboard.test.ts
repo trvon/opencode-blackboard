@@ -300,6 +300,7 @@ test("context summary, compaction manifest, hydration, and session archive", asy
     content: "temp",
     confidence: 0.5,
     scope: "session",
+    session_id: "sess-1",
   })
   const sessionPath = `blackboard/findings/${encodeURIComponent(sessionFinding.id)}.json`
   const beforeArchive = rpc.peek(sessionPath)!
@@ -541,6 +542,16 @@ test("session archive only affects the archiving instance", async () => {
     content: "own",
     confidence: 0.8,
     scope: "session",
+    session_id: "sess-one",
+  })
+  const sibling = await bb.postFinding({
+    agent_id: "a",
+    topic: "bug",
+    title: "Other session finding in same instance",
+    content: "sibling",
+    confidence: 0.8,
+    scope: "session",
+    session_id: "sess-two",
   })
   const foreign = await other.postFinding({
     agent_id: "b",
@@ -549,9 +560,11 @@ test("session archive only affects the archiving instance", async () => {
     content: "foreign",
     confidence: 0.8,
     scope: "session",
+    session_id: "sess-one",
   })
   await bb.archiveSessionFindings("sess-one")
   assert.equal((await bb.getFinding(own.id))!.scope, "persistent")
+  assert.equal((await bb.getFinding(sibling.id))!.scope, "session")
   assert.equal((await other.getFinding(foreign.id))!.scope, "session")
 })
 

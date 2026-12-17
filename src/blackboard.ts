@@ -195,6 +195,7 @@ export class YamsBlackboard {
       scope:
         (overlayString(meta, "bb_scope", content.scope) as Finding["scope"]) ??
         "persistent",
+      session_id: overlayString(meta, "bb_session_id", content.session_id),
       created_at: content.created_at ?? metadataValue(meta, META.createdAt),
       updated_at: overlayString(meta, META.updatedAt, content.updated_at),
       acknowledged_by: overlayString(meta, "bb_acknowledged_by", content.acknowledged_by),
@@ -436,6 +437,7 @@ export class YamsBlackboard {
     ]
     if (finding.severity) tags.push(`severity:${finding.severity}`)
     if (finding.context_id) tags.push(`ctx:${finding.context_id}`)
+    if (finding.session_id) tags.push(`session:${finding.session_id}`)
 
     const created = await this.store.createDocument({
       kind: "finding",
@@ -449,6 +451,7 @@ export class YamsBlackboard {
         bb_scope: scope,
         bb_severity: finding.severity,
         bb_context_id: finding.context_id,
+        bb_session_id: finding.session_id,
       },
       tags,
     })
@@ -1037,19 +1040,21 @@ ${blockedTasks.length ? `- ${blockedTasks.length} tasks blocked` : ""}
   }
 
   async archiveSessionFindings(sessionName: string): Promise<void> {
-    const sessionFindings = await this.queryFindings({
-      scope: "session",
-      instance_id: this.instanceId,
+    const result = await this.store.listHydrated<unknown>({
+      kind: "finding",
+      tags: ["scope:session", this.store.instanceTag, `session:${sessionName}`],
       limit: 1000,
-      offset: 0,
     })
     const date = this.nowISO().split("T")[0] ?? this.nowISO()
-    for (const finding of sessionFindings) {
+    for (const stored of result.documents) {
       try {
-        const doc = await this.store.readById<unknown>("finding", finding.id ?? "")
+        const finding = this.toFinding(stored)
+        if (finding.scope !== "session" || finding.session_id !== sessionName) continue
+        const doc = await this.store.readById<unknown>("finding", finding.id)
         if (!doc) continue
         await this.store.mutate(doc, (current) => {
-          if (this.toFinding(current).scope !== "session") return null
+          const fresh = this.toFinding(current)
+          if (fresh.scope !== "session" || fresh.session_id !== sessionName) return null
           return {
             metadata: {
               [`archived:${sessionName}`]: "true",

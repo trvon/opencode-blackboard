@@ -214,6 +214,30 @@ test("cron and duration helpers validate intervals and compute future fires", ()
   assert.ok(next.getTime() > now.getTime())
 })
 
+test("experimental.idle hook swallows daemon failures and schedules retry", async () => {
+  const rpc = new FakeYamsRpc()
+  const originalList = rpc.listDocuments.bind(rpc) as (...args: any[]) => any
+  let failLists = true
+  ;(rpc as any).listDocuments = async (...args: any[]) => {
+    if (failLists) throw new Error("daemon unavailable")
+    return originalList(...args)
+  }
+  const blackboard = new YamsBlackboard(rpc.asRpc(), { instanceId: "inst-offline" })
+  const harness = createFakePluginContext({}, {
+    subscribe: () => (async function* () {})(),
+  })
+  const runtime = new ControllerRuntime(harness.ctx, blackboard)
+  await runtime.start()
+  try {
+    const idle = harness.hooks.get("experimental.idle")!
+    await idle({ sessionID: "session-offline", background: [] })
+    failLists = false
+    await runtime.reloadSchedule()
+  } finally {
+    await runtime.stop()
+  }
+})
+
 test("controller runtime isolates schedulers and cleanup to its own instance", async () => {
   const rpc = new FakeYamsRpc()
   const blackboardA = new YamsBlackboard(rpc.asRpc(), { instanceId: "inst-a" })

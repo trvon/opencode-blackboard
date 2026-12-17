@@ -41,6 +41,7 @@ interface ChildTracking {
   maxTurns: number
   steps: number
   onExceeded: (reason: string) => void
+  cancel: (reason: string) => void
 }
 
 export interface RecurseRuntimeOptions {
@@ -72,6 +73,7 @@ export class RecurseRuntime {
   private readonly childRunner: ChildRunner
   private readonly sessions = new Map<string, SessionRecurseState>()
   private readonly childTracking = new Map<string, ChildTracking>()
+  private readonly childRuns = new Set<Promise<unknown>>()
   private readonly registrations: Registration[] = []
   private eventAbort?: AbortController
   private stopping = false
@@ -92,6 +94,7 @@ export class RecurseRuntime {
         store: HandleStore
         maxTurns: number
         onExceeded: (reason: string) => void
+        cancel: (reason: string) => void
       }) => this.registerChild(input),
       releaseChild: (childSessionID: string) => this.releaseChild(childSessionID),
     }
@@ -143,7 +146,11 @@ export class RecurseRuntime {
           state.jobReminderSent = false
         }),
         await this.ctx.session.hook("experimental.idle", async (event: any) => {
-          await this.handleIdle(event)
+          try {
+            await this.handleIdle(event)
+          } catch {
+            // Idle reminder delivery must never fail the session transition.
+          }
         }),
         await this.ctx.session.hook("experimental.step", (event: any) => {
           this.handleStep(event)
@@ -195,8 +202,19 @@ export class RecurseRuntime {
     await this.subscribeSessionDeleted()
   }
 
+  private cancelTrackedChildren(reason: string): void {
+    for (const tracking of [...this.childTracking.values()]) {
+      try {
+        tracking.cancel(reason)
+      } catch {
+        // Continue cancelling other children.
+      }
+    }
+  }
+
   async stop(): Promise<void> {
     this.stopping = true
+    this.cancelTrackedChildren("bb_rlm runtime disposed")
     this.eventAbort?.abort()
     this.eventAbort = undefined
     for (const registration of this.registrations.splice(0)) {
@@ -209,6 +227,20 @@ export class RecurseRuntime {
     for (const sessionID of [...this.sessions.keys()]) this.clearSession(sessionID)
     this.sessions.clear()
     this.childTracking.clear()
+    if (this.childRuns.size > 0) {
+      let timer: NodeJS.Timeout | undefined
+      try {
+        await Promise.race([
+          Promise.allSettled([...this.childRuns]),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, 2_000)
+            timer.unref?.()
+          }),
+        ])
+      } finally {
+        if (timer) clearTimeout(timer)
+      }
+    }
     this.worker.resetBudgets()
     this.advisor?.resetBudgets()
   }
@@ -282,6 +314,7 @@ export class RecurseRuntime {
     store: HandleStore
     maxTurns: number
     onExceeded: (reason: string) => void
+    cancel: (reason: string) => void
   }): void {
     const parent = this.sessions.get(input.parentSessionID)
     const rootSessionID = parent?.rootSessionID ?? input.parentSessionID
@@ -301,6 +334,7 @@ export class RecurseRuntime {
       maxTurns: input.maxTurns,
       steps: 0,
       onExceeded: input.onExceeded,
+      cancel: input.cancel,
     })
     parent?.childSessionIDs.add(input.childSessionID)
   }
@@ -333,7 +367,30 @@ export class RecurseRuntime {
     const state = this.sessions.get(sessionID)
     if (!state) return
     const isRoot = state.rootSessionID === sessionID
-    for (const childID of [...state.childSessionIDs]) this.releaseChild(childID)
+    for (const childID of [...state.childSessionIDs]) {
+      const tracking = this.childTracking.get(childID)
+      if (tracking) {
+        try {
+          tracking.cancel("parent session ended")
+        } catch {
+          // Ignore child cancellation failure while clearing the session.
+        }
+      }
+      this.releaseChild(childID)
+    }
+    if (isRoot) {
+      for (const childID of [...this.childTracking.keys()]) {
+        if (this.sessions.get(childID)?.rootSessionID === sessionID) {
+          const tracking = this.childTracking.get(childID)
+          try {
+            tracking?.cancel("parent session ended")
+          } catch {
+            // Ignore cancellation failure.
+          }
+          this.releaseChild(childID)
+        }
+      }
+    }
     this.sessions.delete(sessionID)
     this.childTracking.delete(sessionID)
     this.disposeState(state)
@@ -344,7 +401,17 @@ export class RecurseRuntime {
   }
 
   async runChild(req: ChildRequest): Promise<ChildResult> {
-    return this.worker.runChild(req.depth, () => this.childRunner.run(req), req.signal)
+    const run = this.worker.runChild(
+      req.depth,
+      () => this.childRunner.run(req),
+      req.signal,
+    )
+    this.childRuns.add(run)
+    try {
+      return await run
+    } finally {
+      this.childRuns.delete(run)
+    }
   }
 
   private handleStep(event: any): void {

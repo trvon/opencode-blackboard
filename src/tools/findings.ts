@@ -1,6 +1,11 @@
 import { z } from "zod"
 
-import type { BlackboardRuntime, BlackboardToolEditor } from "../tool_runtime.js"
+import {
+  getCurrentContextId,
+  sessionStateKey,
+  type BlackboardRuntime,
+  type BlackboardToolEditor,
+} from "../tool_runtime.js"
 import {
   FindingScope,
   FindingSeverity,
@@ -55,7 +60,7 @@ export function registerFindingTools(
           .optional()
           .describe("Additional key-value metadata"),
       }),
-      async execute(args) {
+      async execute(args, context) {
         const finding = await blackboard.postFinding({
           agent_id: args.agent_id,
           topic: args.topic,
@@ -64,10 +69,11 @@ export function registerFindingTools(
           confidence: args.confidence ?? 0.8,
           severity: args.severity,
           references: args.references,
-          context_id: args.context_id || state.currentContextId,
+          context_id: args.context_id || getCurrentContextId(state, context.sessionID),
           parent_id: args.parent_id,
           scope: args.scope,
           metadata: args.metadata,
+          session_id: sessionStateKey(context.sessionID),
         })
         return {
           content: `Finding posted: ${finding.id}
@@ -103,11 +109,11 @@ ${finding.context_id ? `Context: ${finding.context_id}` : ""}`,
           .describe("Filter by specific instance ID (omit to search across all instances)"),
         limit: z.number().int().positive().optional().describe("Max results (default: 20)"),
       }),
-      async execute(args) {
+      async execute(args, context) {
         const findings = await blackboard.queryFindings({
           topic: args.topic,
           agent_id: args.agent_id,
-          context_id: args.context_id || state.currentContextId,
+          context_id: args.context_id || getCurrentContextId(state, context.sessionID),
           status: args.status,
           severity: args.severity,
           min_confidence: args.min_confidence,

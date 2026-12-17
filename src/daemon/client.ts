@@ -310,11 +310,12 @@ function connectError(socketPath: string, cause: unknown): DaemonConnectionError
 }
 
 export class YamsDaemonClient {
-  readonly socketPath: string
   readonly requestTimeoutMs: number
   readonly connectTimeoutMs: number
   readonly clientVersion: string
 
+  private readonly configuredSocketPath?: string
+  private currentSocketPath?: string
   private socket: net.Socket | null = null
   private connectingSocket: net.Socket | null = null
   private connected = false
@@ -325,7 +326,7 @@ export class YamsDaemonClient {
   private nextRequestId = 1n
 
   constructor(options: YamsDaemonClientOptions = {}) {
-    this.socketPath = resolveSocketPath(options.socketPath)
+    this.configuredSocketPath = options.socketPath
     this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
     this.connectTimeoutMs = options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS
     this.clientVersion = options.clientVersion ?? DEFAULT_CLIENT_VERSION
@@ -335,6 +336,11 @@ export class YamsDaemonClient {
     if (!Number.isFinite(this.connectTimeoutMs) || this.connectTimeoutMs <= 0) {
       throw new Error("connectTimeoutMs must be a positive number")
     }
+  }
+
+  /** Resolve the daemon socket lazily so load-time config errors do not break plugin startup. */
+  get socketPath(): string {
+    return this.currentSocketPath ?? resolveSocketPath(this.configuredSocketPath)
   }
 
   get isConnected(): boolean {
@@ -363,6 +369,7 @@ export class YamsDaemonClient {
     this.connectingSocket = null
     this.connected = false
     this.connectPromise = null
+    this.currentSocketPath = undefined
     this.reader.clear()
     this.rejectAll(new DaemonConnectionError("YAMS daemon connection closed"))
     if (socket) {
@@ -381,7 +388,15 @@ export class YamsDaemonClient {
 
   private openSocket(): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      const socket = net.createConnection({ path: this.socketPath })
+      let socketPath: string
+      try {
+        socketPath = resolveSocketPath(this.configuredSocketPath)
+      } catch (error) {
+        reject(error)
+        return
+      }
+      this.currentSocketPath = socketPath
+      const socket = net.createConnection({ path: socketPath })
       this.connectingSocket = socket
       let settled = false
       const timer = setTimeout(() => {
@@ -391,7 +406,7 @@ export class YamsDaemonClient {
         socket.destroy()
         reject(
           new DaemonConnectionError(
-            `Timed out connecting to YAMS daemon at ${this.socketPath} after ${this.connectTimeoutMs}ms`,
+            `Timed out connecting to YAMS daemon at ${socketPath} after ${this.connectTimeoutMs}ms`,
           ),
         )
       }, this.connectTimeoutMs)
@@ -403,7 +418,7 @@ export class YamsDaemonClient {
         if (this.connectingSocket === socket) this.connectingSocket = null
         socket.removeAllListeners()
         socket.destroy()
-        reject(connectError(this.socketPath, cause))
+        reject(connectError(socketPath, cause))
       }
 
       socket.once("connect", () => {
@@ -423,13 +438,13 @@ export class YamsDaemonClient {
           this.onData(chunk)
         })
         socket.on("error", (error) => {
-          if (this.socket === socket) this.handleSocketFailure(socket, connectError(this.socketPath, error))
+          if (this.socket === socket) this.handleSocketFailure(socket, connectError(socketPath, error))
         })
         socket.on("close", () => {
           if (this.socket === socket) {
             this.handleSocketFailure(
               socket,
-              new DaemonConnectionError(`YAMS daemon connection closed (${this.socketPath})`),
+              new DaemonConnectionError(`YAMS daemon connection closed (${socketPath})`),
             )
           }
         })
@@ -704,6 +719,9 @@ export class YamsDaemonClient {
         if (!pending) return
         this.pending.delete(requestId)
         pending.reject(new RequestTimeoutError(requestId, timeoutMs))
+        // A timed-out request may mean the daemon stopped answering on a
+        // half-open socket; drop the connection so the next call reconnects.
+        this.disconnect()
       }, timeoutMs)
       options.signal?.addEventListener("abort", onAbort, { once: true })
       this.pending.set(requestId, {

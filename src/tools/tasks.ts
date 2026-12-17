@@ -1,6 +1,10 @@
 import { z } from "zod"
 
-import type { BlackboardRuntime, BlackboardToolEditor } from "../tool_runtime.js"
+import {
+  getCurrentContextId,
+  type BlackboardRuntime,
+  type BlackboardToolEditor,
+} from "../tool_runtime.js"
 import { ArtifactSchema, TaskPriority, TaskStatus, TaskType } from "../types.js"
 
 export function registerTaskTools(
@@ -28,7 +32,7 @@ export function registerTaskTools(
           .describe("Task IDs that must complete first"),
         context_id: z.string().optional().describe("Group with related tasks"),
       }),
-      async execute(args) {
+      async execute(args, context) {
         const task = await blackboard.createTask({
           title: args.title,
           description: args.description,
@@ -36,7 +40,7 @@ export function registerTaskTools(
           priority: args.priority ?? 2,
           created_by: args.created_by,
           depends_on: args.depends_on,
-          context_id: args.context_id || state.currentContextId,
+          context_id: args.context_id || getCurrentContextId(state, context.sessionID),
         })
         return {
           content: `Task created: ${task.id}
@@ -188,14 +192,14 @@ Title: ${task.title}${args.findings?.length ? `\nFindings: ${args.findings.join(
           .describe("Filter by specific instance ID (omit to search across all instances)"),
         limit: z.number().int().positive().optional().describe("Max results"),
       }),
-      async execute(args) {
+      async execute(args, context) {
         const tasks = await blackboard.queryTasks({
           type: args.type,
           status: args.status,
           priority: args.priority,
           created_by: args.created_by,
           assigned_to: args.assigned_to,
-          context_id: args.context_id || state.currentContextId,
+          context_id: args.context_id || getCurrentContextId(state, context.sessionID),
           instance_id: args.instance_id,
           limit: args.limit ?? 20,
           offset: 0,

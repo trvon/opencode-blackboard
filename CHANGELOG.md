@@ -1,13 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Features
-
-* Add YAMS-backed loops and workflows (`bb_loop_*`, `bb_workflow_*`) with CAS lifecycle updates, leases, transitions, immutable workflow revisions, cron/interval and event scheduling, idle nudges, expiry/fire caps, and per-instance isolation.
-* Add RLM/recursion tools (`bb_rlm_load`, `bb_rlm_peek`, `bb_rlm_handles`, `bb_llm_query`, `bb_llm_query_batched`, `bb_rlm_query`, `bb_rlm_wait`, `bb_rlm_jobs`, and advisor-gated `bb_rlm_advise`) with guarded handle storage, worker concurrency/call budgets, background jobs, read-only recursive child sessions, advisor verdict guidance, and Code Mode structured outputs.
-* Add `THIRD_PARTY_NOTICES.md` for MIT-licensed behavior adapted from pi-loop and pi-recurse.
-
 ## [2.0.0](https://github.com/trvon/opencode-blackboard/compare/v1.7.3...v2.0.0) (2026-12-17)
 
 
@@ -20,21 +12,6 @@
 * add RLM handles, recursion, and advisor tools ([#22](https://github.com/trvon/opencode-blackboard/issues/22)) ([cb026b4](https://github.com/trvon/opencode-blackboard/commit/cb026b4ca5fe5961a1ddcdae0ee82fa5d1b40795))
 * add YAMS-backed loop and workflow controllers ([#21](https://github.com/trvon/opencode-blackboard/issues/21)) ([91e985f](https://github.com/trvon/opencode-blackboard/commit/91e985f93e02e31a2f09222bf5c49533faeca606))
 * port plugin to OpenCode V2 with direct daemon IPC ([#20](https://github.com/trvon/opencode-blackboard/issues/20)) ([e61fa8a](https://github.com/trvon/opencode-blackboard/commit/e61fa8a5f260eb6c6fb9704d70b70e900502f610))
-
-## 2.0.0 (2026-12-17)
-
-### Breaking Changes
-
-* Port to OpenCode V2 plugin API (`@opencode/plugin` 2.x); V1 plugin API removed.
-* Replace `yams` CLI subprocesses with direct daemon protobuf/socket IPC.
-* Store mutable blackboard state in YAMS metadata with `bb_rev` CAS updates; immutable JSON documents hold identity/body.
-
-### Features
-
-* Add typed graph link/unlink/query integration (`bb_link`, `bb_unlink`, `bb_connections`) using the `opencode-blackboard` namespace.
-* Add finding/task/context/subscription/notification CRUD over metadata-backed documents with legacy backfill.
-* Add V2 compaction hook that archives session findings and injects summary + manifest into `event.system`.
-* Add protocol framing, socket path resolution, error mapping, chunk accumulation, timeouts, and abort handling.
 
 ## [1.7.3](https://github.com/trvon/opencode-blackboard/compare/v1.7.2...v1.7.3) (2026-04-11)
 

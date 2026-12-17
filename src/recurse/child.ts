@@ -180,6 +180,7 @@ export interface ChildTrackingHooks {
     store: HandleStore
     maxTurns: number
     onExceeded: (reason: string) => void
+    cancel: (reason: string) => void
   }): void
   releaseChild(childSessionID: string): void
 }
@@ -254,6 +255,7 @@ export class OpenCodeChildRunner implements ChildRunner {
         store: req.store,
         maxTurns,
         onExceeded: (reason) => stop(reason),
+        cancel: (reason) => stop(reason),
       })
       registered = true
       await Promise.race([

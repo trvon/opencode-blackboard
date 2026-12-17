@@ -769,6 +769,53 @@ test("in-process child fallback uses worker and scoped handles when child sessio
   }
 })
 
+test("RecurseRuntime.stop interrupts foreground child sessions", async () => {
+  const harness = createFakePluginContext()
+  const session = harness.ctx.session as any
+  const interrupts: any[] = []
+  const removes: any[] = []
+  let waitResolve: (() => void) | undefined
+  session.create = async (input: any) => ({ id: "child-stop", permissions: input.permissions })
+  session.prompt = async () => ({ id: "inbox-stop" })
+  session.wait = async () => {
+    await new Promise<void>((resolve) => {
+      waitResolve = resolve
+    })
+  }
+  session.context = async () => [
+    { type: "assistant", finish: "stop", content: [{ type: "text", text: "late" }] },
+  ]
+  session.interrupt = async (input: any) => {
+    interrupts.push(input)
+    return {}
+  }
+  session.remove = async (input: any) => {
+    removes.push(input)
+  }
+  const runtime = new RecurseRuntime(harness.ctx, {
+    config: config({ childTimeoutMs: 60_000 }),
+    workerRuntime: fakeRuntime(async () => ({ text: "unused" })),
+  })
+  await runtime.start()
+  try {
+    const pending = runtime.runChild({
+      sessionID: "parent-stop",
+      cwd: "/tmp",
+      task: "running child",
+      handles: [],
+      store: new HandleStore(),
+      depth: 1,
+    })
+    await waitFor(() => waitResolve !== undefined)
+    await runtime.stop()
+    await assert.rejects(() => pending, /disposed|aborted/)
+    assert.ok(interrupts.some((call) => call.sessionID === "child-stop"))
+    await waitFor(() => removes.some((call) => call.sessionID === "child-stop"))
+  } finally {
+    await runtime.stop()
+  }
+})
+
 test("OpenCode child runner enforces permissions, answers, cleans up, and interrupts on maxTurns/timeout", async () => {
   const harness = createFakePluginContext()
   const session = harness.ctx.session as any
