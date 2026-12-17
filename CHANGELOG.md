@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.0 (2026-12-17)
+
+### Breaking Changes
+
+* Port to OpenCode V2 plugin API (`@opencode/plugin` 2.x); V1 plugin API removed.
+* Replace `yams` CLI subprocesses with direct daemon protobuf/socket IPC.
+* Store mutable blackboard state in YAMS metadata with `bb_rev` CAS updates; immutable JSON documents hold identity/body.
+
+### Features
+
+* Add typed graph link/unlink/query integration (`bb_link`, `bb_unlink`, `bb_connections`) using the `opencode-blackboard` namespace.
+* Add finding/task/context/subscription/notification CRUD over metadata-backed documents with legacy backfill.
+* Add V2 compaction hook that archives session findings and injects summary + manifest into `event.system`.
+* Add protocol framing, socket path resolution, error mapping, chunk accumulation, timeouts, and abort handling.
+
 ## [1.7.3](https://github.com/trvon/opencode-blackboard/compare/v1.7.2...v1.7.3) (2026-04-11)
 
 

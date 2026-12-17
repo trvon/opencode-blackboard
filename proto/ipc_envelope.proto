@@ -1,0 +1,1464 @@
+syntax = "proto3";
+
+package yams.daemon.ipc;
+
+option optimize_for = LITE_RUNTIME;
+
+// NOTE: Transport/framing (CRC, chunk flags) stays outside protobuf. We include request_id
+// here to ease removal of the legacy IPC protocol header.
+
+// COMMON TYPES
+message KvPair { string key = 1; string value = 2; }
+message StringList { repeated string values = 1; }
+
+// REQUESTS
+message PingRequest { uint64 timestamp_ns = 1; }
+
+message SearchRequest {
+  string query = 1;
+  uint32 limit = 2;
+  bool fuzzy = 3;
+  bool literal_text = 4;
+  double similarity = 5;
+  int64 timeout_ms = 6;
+  string search_type = 7;
+  bool paths_only = 8;
+  bool show_hash = 9;
+  bool verbose = 10;
+  bool json_output = 11;
+  bool show_line_numbers = 12;
+  int32 after_context = 13;
+  int32 before_context = 14;
+  int32 context = 15;
+  string hash_query = 16;
+  // Engine-level filtering parity with CLI/local service
+  string path_pattern = 17;
+  repeated string path_patterns = 34;  // Multiple glob patterns for server-side filtering
+  string scope_path_prefix = 35;       // Workspace root for daemon-owned cwd scoping
+  repeated string tags = 18;
+  bool match_all_tags = 19;
+  string extension = 20;
+  string mime_type = 21;
+  string file_type = 22;
+  bool text_only = 23;
+  bool binary_only = 24;
+  string created_after = 25;
+  string created_before = 26;
+  string modified_after = 27;
+  string modified_before = 28;
+  string indexed_after = 29;
+  string indexed_before = 30;
+  int32 vector_stage_timeout_ms = 31;
+  int32 keyword_stage_timeout_ms = 32;
+  int32 snippet_hydration_timeout_ms = 33;
+  string session_id = 99;
+  string instance_id = 100;
+  string collection = 101; // Scope to a named corpus (collection metadata key)
+}
+
+message GetRequest {
+  string hash = 1;
+  string name = 2;
+  bool by_name = 3;
+  string file_type = 4;
+  string mime_type = 5;
+  string extension = 6;
+  bool binary_only = 7;
+  bool text_only = 8;
+  string created_after = 9;
+  string created_before = 10;
+  string modified_after = 11;
+  string modified_before = 12;
+  string indexed_after = 13;
+  string indexed_before = 14;
+  bool latest = 15;
+  bool oldest = 16;
+  string output_path = 17;
+  bool metadata_only = 18;
+  uint64 max_bytes = 19;
+  uint32 chunk_size = 20;
+  bool raw = 21;
+  bool extract = 22;
+  bool show_graph = 23;
+  int32 graph_depth = 24;
+  bool verbose = 25;
+  bool include_content = 26;
+  bool accept_compressed = 40;
+  uint32 graph_limit = 27; // max related documents for show_graph (0 = default caps)
+  uint64 version = 28;     // 1-based version number (0 = unset)
+}
+
+message GetInitRequest {
+  string hash = 1;
+  string name = 2;
+  bool by_name = 3;
+  bool metadata_only = 4;
+  uint64 max_bytes = 5;
+  uint32 chunk_size = 6;
+}
+
+message GetChunkRequest {
+  uint64 transfer_id = 1;
+  uint64 offset = 2;
+  uint32 length = 3;
+}
+
+message GetEndRequest { uint64 transfer_id = 1; }
+
+message DeleteRequest {
+  string hash = 1;
+  string name = 2;
+  repeated string names = 3;
+  string pattern = 4;
+  string directory = 5;
+  bool purge = 6;
+  bool force = 7;
+  bool dry_run = 8;
+  bool keep_refs = 9;
+  bool recursive = 10;
+  bool verbose = 11;
+  string session_id = 99;
+  string instance_id = 100;
+}
+
+// Exact location retirement is a separate payload, not an ignorable DeleteRequest flag.
+message UnlinkPathRequest {
+  string path = 1;
+  bool dry_run = 2;
+  string session_id = 99;
+  string instance_id = 100;
+}
+
+message ListRequest {
+  uint32 limit = 1;
+  int32 offset = 2;
+  int32 recent_count = 3;
+  bool recent = 4;
+  string format = 5;
+  string sort_by = 6;
+  bool reverse = 7;
+  bool verbose = 8;
+  bool show_snippets = 9;
+  bool show_metadata = 10;
+  bool show_tags = 11;
+  bool group_by_session = 12;
+  int32 snippet_length = 13;
+  bool no_snippets = 14;
+  string file_type = 15;
+  string mime_type = 16;
+  string extensions = 17;
+  bool binary_only = 18;
+  bool text_only = 19;
+  string created_after = 20;
+  string created_before = 21;
+  string modified_after = 22;
+  string modified_before = 23;
+  string indexed_after = 24;
+  string indexed_before = 25;
+  bool show_changes = 26;
+  string since_time = 27;
+  bool show_diff_tags = 28;
+  bool show_deleted = 29;
+  string change_window = 30;
+  repeated string tags = 31;
+  string filter_tags = 32;
+  bool match_all_tags = 33;
+  string name_pattern = 34;
+  bool paths_only = 35;
+  // Metadata key-value filters (e.g., pbi=PBI-080, task=hook-export)
+  repeated KvPair metadata_filters = 36;
+  bool match_all_metadata = 37;
+  bool latest_per_name = 38;
+  string collection = 39;
+  string if_none_match = 40;
+  uint32 wait_timeout_ms = 41;
+  uint64 after_seq = 42;
+  string session_id = 99;
+  string instance_id = 100;
+}
+
+message ShutdownRequest { bool graceful = 1; int64 timeout_s = 2; }
+message StatusRequest { bool detailed = 1; }
+
+message GenerateEmbeddingRequest { string text = 1; string model_name = 2; bool normalize = 3; }
+message BatchEmbeddingRequest {
+  repeated string texts = 1;
+  string model_name = 2;
+  bool normalize = 3;
+  uint32 batch_size = 4;
+}
+message LoadModelRequest { string model_name = 1; bool preload = 2; string options_json = 3; }
+message UnloadModelRequest { string model_name = 1; bool force = 2; }
+message ModelStatusRequest { string model_name = 1; bool detailed = 2; }
+
+// Embed specific documents by hash and persist into vectors.db
+message EmbedDocumentsRequest {
+  repeated string document_hashes = 1;
+  string model_name = 2;
+  bool normalize = 3;
+  uint32 batch_size = 4;
+  bool skip_existing = 5;
+}
+
+// Plugin management
+message PluginRecord {
+  string name = 1;
+  string version = 2;
+  uint32 abi_version = 3;
+  string path = 4;
+  string manifest_json = 5;
+  repeated string interfaces = 6;
+}
+
+message PluginScanRequest { string dir = 1; string target = 2; }
+message PluginLoadRequest { string path_or_name = 1; string config_json = 2; bool dry_run = 3; }
+message PluginUnloadRequest { string name = 1; }
+message PluginTrustListRequest {}
+message PluginTrustAddRequest { string path = 1; }
+message PluginTrustRemoveRequest { string path = 1; }
+
+message AddDocumentRequest {
+  string path = 1;
+  string content = 2;
+  string name = 3;
+  repeated string tags = 4;
+  repeated KvPair metadata = 5;
+  bool recursive = 6;
+  bool include_hidden = 7;
+  repeated string include_patterns = 8;
+  repeated string exclude_patterns = 9;
+  string collection = 10;
+  string snapshot_id = 11;
+  string snapshot_label = 12;
+  string mime_type = 13;
+  bool disable_auto_mime = 14;
+  bool no_embeddings = 15;
+  bool wait_for_processing = 16;
+  int32 wait_timeout_seconds = 17;
+  int64 ttl_seconds = 18;
+  string expect_hash = 19;
+  bool immutable = 20;
+  repeated string lock_meta_keys = 21;
+  uint32 max_active_leases = 22;
+  string lease_prefix = 23;
+  repeated KvPair lease_metadata_filters = 24;
+  string session_id = 99;
+  string instance_id = 100;
+}
+
+message GrepRequest {
+  string pattern = 1;
+  string path = 2;
+  repeated string paths = 3;
+  bool case_insensitive = 4;
+  bool invert_match = 5;
+  int32 context_lines = 6;
+  uint64 max_matches = 7;
+  repeated string include_patterns = 8;
+  bool recursive = 9;
+  bool whole_word = 10;
+  bool show_line_numbers = 11;
+  bool show_filename = 12;
+  bool no_filename = 13;
+  bool count_only = 14;
+  bool files_only = 15;
+  bool files_without_match = 16;
+  bool paths_only = 17;
+  bool literal_text = 18;
+  bool regex_only = 19;
+  uint64 semantic_limit = 20;
+  repeated string filter_tags = 21;
+  bool match_all_tags = 22;
+  string color_mode = 23;
+  int32 before_context = 24;
+  int32 after_context = 25;
+  bool show_diff = 26;
+  string scope_path_prefix = 27; // Workspace root for daemon-owned cwd scoping
+  string session_id = 99;
+  string instance_id = 100;
+}
+
+// ---------------------------------------------------------------------------
+// Path‑tree (hierarchical) search request/response.
+// This is a lightweight RPC that returns aggregated document counts for a
+// given prefix and optionally the top‑N child nodes. It is used by the new
+// RetrievalService::pathTreeGrep implementation (option B).
+// ---------------------------------------------------------------------------
+message PathTreeRequest {
+  // The normalized prefix to query – must be an absolute path (e.g. "/project/src").
+  string prefix = 1;
+  // Maximum number of child entries to return. Zero means only the node stats.
+  uint64 child_limit = 2;
+}
+
+message PathTreeNode {
+  // Full path of the node (including the prefix and the child segment).
+  string full_path = 1;
+  // Number of documents indexed under this node (including its subtree).
+  int64 doc_count = 2;
+  // Optional centroid vector for the node – stored as raw bytes (float array).
+  bytes centroid = 3;
+}
+
+message PathTreeResponse {
+  // Document count for the requested prefix node.
+  int64 doc_count = 1;
+  // Optional centroid for the prefix node.
+  bytes centroid = 2;
+  // Top‑N child nodes ordered by doc_count (if child_limit > 0).
+  repeated PathTreeNode top_children = 3;
+}
+
+message UpdateDocumentRequest {
+  string hash = 1;
+  string name = 2;
+  string new_content = 3;
+  repeated string add_tags = 4;
+  repeated string remove_tags = 5;
+  repeated KvPair metadata = 6;
+  bool atomic = 7;
+  bool create_backup = 8;
+  bool verbose = 9;
+  repeated KvPair expect_metadata = 10;
+  string session_id = 99;
+}
+
+message DownloadRequest {
+  string url = 1;
+  string output_path = 2;
+  string checksum = 3;
+  repeated string tags = 4;
+  repeated KvPair metadata = 5;
+  bool quiet = 6;
+  string session_id = 99;
+}
+
+message DownloadStatusRequest {
+  string job_id = 1;
+}
+
+message CancelDownloadJobRequest {
+  string job_id = 1;
+}
+
+message ListDownloadJobsRequest {
+  uint32 limit = 1;
+}
+
+message GetStatsRequest {
+  bool detailed = 1;
+  bool include_cache = 2;
+  bool show_file_types = 3;
+  bool show_compression = 4;
+  bool show_duplicates = 5;
+  bool show_dedup = 6;
+  bool show_performance = 7;
+  bool include_health = 8;
+  string session_id = 99;
+}
+
+// Session preparation (warming) with resource budgets
+message PrepareSessionRequest {
+  string session_name = 1; // optional; empty means current session
+  int32 cores = 2;         // -1 for default
+  int32 memory_gb = 3;     // -1 for default
+  int64 time_ms = 4;       // -1 for default
+  bool aggressive = 5;
+  uint64 limit = 6;        // max docs per selector
+  uint32 snippet_len = 7;  // snippet length
+}
+
+// RESPONSES
+message SuccessResponse { string message = 1; }
+message ErrorResponse {
+  message RetryInfo {
+    uint32 retry_after_ms = 1;
+    string reason = 2;
+  }
+
+  uint32 code = 1;
+  string message = 2;
+  RetryInfo retry = 3;
+  string details_json = 4;
+}
+message PongResponse { uint64 server_time_ns = 1; int64 round_trip_ms = 2; }
+
+message SearchResult {
+  string id = 1;
+  string path = 2;
+  string title = 3;
+  string snippet = 4;
+  double score = 5;
+  repeated KvPair metadata = 6;
+}
+
+message SearchResponse {
+  repeated SearchResult results = 1;
+  uint64 total_count = 2;
+  int64 elapsed_ms = 3;
+  string trace_id = 4;
+  string query_info = 5;
+  repeated KvPair search_stats = 6;
+}
+
+message AddResponse {
+  string hash = 1;
+  uint64 bytes_stored = 2;
+  uint64 bytes_deduped = 3;
+  double dedup_ratio = 4;
+}
+
+message GetResponse {
+  string hash = 1;
+  bool compressed = 10;
+  optional uint32 compression_algorithm = 11;
+  optional uint32 compression_level = 12;
+  optional uint64 uncompressed_size = 13;
+  optional uint32 compressed_crc32 = 14;
+  optional uint32 uncompressed_crc32 = 15;
+  bytes compression_header = 16;
+  optional uint32 centroid_weight = 17;
+  optional uint32 centroid_dims = 18;
+  repeated float centroid_preview = 19;
+  string name = 2;
+  string path = 3;
+  bytes content = 4; // for small responses
+  repeated KvPair metadata = 5;
+  bool has_content = 6; // indicates if content field is populated
+  string file_name = 20;
+  bool graph_enabled = 21; // knowledge graph results (show_graph requests)
+  repeated RelatedDocumentEntry related = 22;
+  uint64 size = 23;
+  string mime_type = 24;
+  string file_type = 25;
+  int64 created = 26;  // unix epoch seconds
+  int64 modified = 27; // unix epoch seconds
+  int64 indexed = 28;  // unix epoch seconds
+  uint64 total_bytes = 29;
+  bool output_written = 30;
+}
+
+message RelatedDocumentEntry {
+  string hash = 1;
+  string path = 2;
+  string name = 3;
+  string relationship = 4;
+  int32 distance = 5;
+  double relevance_score = 6;
+}
+
+message GetInitResponse {
+  uint64 transfer_id = 1;
+  uint64 total_size = 2;
+  uint32 chunk_size = 3;
+  repeated KvPair metadata = 4;
+}
+
+message GetChunkResponse { bytes data = 1; uint64 bytes_remaining = 2; }
+
+message ListEntry {
+  string hash = 1;
+  string path = 2;
+  string name = 3;
+  string file_name = 4;
+  uint64 size = 5;
+  string mime_type = 6;
+  string file_type = 7;
+  string extension = 8;
+  int64 created = 9;
+  int64 modified = 10;
+  int64 indexed = 11;
+  string snippet = 12;
+  string language = 13;
+  string extraction_method = 14;
+  repeated string tags = 15;
+  repeated KvPair metadata = 16;
+  string change_type = 17;
+  int64 change_time = 18;
+  double relevance_score = 19;
+  string match_reason = 20;
+  string extraction_status = 21;
+}
+
+message ListResponse {
+  repeated ListEntry items = 1;
+  uint64 total_count = 2;
+  string query_info = 3;
+  repeated KvPair list_stats = 4;
+  uint64 change_seq = 5;
+  string etag = 6;
+  bool unchanged = 7;
+  bool timed_out = 8;
+}
+
+message StatusResponse {
+  string state = 1; // textual summary; details TBD
+  // Extended runtime fields (proto v2+)
+  bool running = 2;
+  bool ready = 3;
+  uint64 uptime_seconds = 4;
+  uint64 requests_processed = 5;
+  uint64 active_connections = 6;
+  double memory_mb = 7;
+  double cpu_pct = 8;
+  string version = 9;
+  // Additional health optics (v3)
+  // Key/value pairs to transport maps without introducing proto map types here
+  // readiness: key=subsystem, value="true"|"false"
+  repeated KvPair readiness = 10;
+  // progress: key=subsystem, value="0..100"
+  repeated KvPair progress = 11;
+  // overall lifecycle: "ready"|"degraded"|"initializing"|"starting"|"stopped"
+  string overall_status = 12;
+  // request_counts: key=request name, value=count
+  repeated KvPair request_counts = 13;
+  // Typed provider details (preferred by clients over JSON snapshots)
+  message ProviderInfo {
+    string name = 1;
+    bool ready = 2;
+    bool degraded = 3;
+    string error = 4;
+    uint32 models_loaded = 5;
+    bool is_provider = 6;
+    repeated string interfaces = 7;    // plugin interfaces (e.g., content_extractor_v1)
+    repeated string capabilities = 8;  // capability categories (e.g., content_extraction)
+  }
+  repeated ProviderInfo providers = 14;
+  message SkippedPlugin { string path = 1; string reason = 2; }
+  repeated SkippedPlugin skipped = 15;
+  // PostIngestQueue depth for FTS5 readiness checks (PBI-040)
+  uint32 post_ingest_queue_depth = 16;
+}
+
+message EmbeddingResponse {
+  repeated float embedding = 1;
+  uint64 dimensions = 2;
+  string model_used = 3;
+  uint32 processing_time_ms = 4;
+}
+
+message BatchEmbeddingResponse {
+  repeated EmbeddingResponse embeddings = 1;
+  uint64 dimensions = 2;
+  string model_used = 3;
+  uint32 processing_time_ms = 4;
+  uint64 success_count = 5;
+  uint64 failure_count = 6;
+}
+
+// Streaming progress events (embeddings/model load)
+message EmbedEvent {
+  string model_name = 1;
+  uint64 processed = 2;
+  uint64 total = 3;
+  uint64 success = 4;
+  uint64 failure = 5;
+  uint64 inserted = 6; // vectors inserted into index/db (if applicable)
+  string phase = 7;    // started|working|completed|error
+  string message = 8;  // free-form status
+}
+
+message ModelLoadEvent {
+  string model_name = 1;
+  string phase = 2;       // started|downloading|initializing|warming|completed|error
+  uint64 bytes_total = 3; // if downloading
+  uint64 bytes_loaded = 4;
+  string message = 5;
+}
+
+message ModelLoadResponse { bool loaded = 1; string message = 2; }
+message ModelStatusResponse { string model_name = 1; string status = 2; }
+// Extended to include path, documents_added, and size for richer client feedback
+message AddDocumentResponse {
+  string hash = 1;
+  string message = 2;
+  string path = 3;             // absolute or provided path for the request
+  uint64 documents_added = 4;  // number of documents added (directories may add multiple)
+  uint64 size = 5;             // size of added content if applicable (single-file adds)
+  string snapshot_id = 6;      // auto-generated ISO 8601 timestamp for directory operations
+  string snapshot_label = 7;   // optional human-friendly label
+  uint64 documents_updated = 8;
+  uint64 documents_skipped = 9;
+}
+// First-class grep match with full context
+message GrepMatch {
+  string file = 1;
+  int64 line_number = 2;
+  bytes line = 3;  // Changed from string to bytes to support binary/non-UTF-8 content
+  repeated bytes context_before = 4;  // Changed from string to bytes
+  repeated bytes context_after = 5;   // Changed from string to bytes
+  string match_type = 6;
+  double confidence = 7;
+  string hash = 8; // Immutable stored source revision; absent on older peers.
+}
+
+message GrepResponse {
+  // Preferred field
+  repeated GrepMatch matches = 1;
+  // Field 2 was the deprecated legacy `lines` payload; never reuse it.
+  reserved 2;
+  reserved "lines";
+  uint64 total_matches = 3;
+  uint64 files_searched = 4;
+  uint64 regex_matches = 5;
+  uint64 semantic_matches = 6;
+  int64 execution_time_ms = 7;
+  string query_info = 8;
+  repeated KvPair search_stats = 9;
+  repeated string files_with = 10;
+  repeated string files_without = 11;
+  repeated string paths_only = 12;
+}
+
+message UpdateDocumentResponse {
+  string hash = 1;
+  bool updated = 2;
+  bool content_updated = 3;
+  bool metadata_updated = 4;
+  bool tags_updated = 5;
+  uint64 updates_applied = 6;
+  uint64 tags_added = 7;
+  uint64 tags_removed = 8;
+}
+message EmbedDocumentsResponse {
+  uint64 requested = 1;
+  uint64 embedded = 2;
+  uint64 skipped = 3;
+  uint64 failed = 4;
+}
+
+message PluginScanResponse { repeated PluginRecord plugins = 1; }
+message PluginLoadResponse { bool loaded = 1; string message = 2; PluginRecord record = 3; }
+message PluginTrustListResponse { repeated string paths = 1; }
+// Extended to match legacy ipc_protocol parity
+message DownloadResponse {
+  string url = 1;
+  string path = 2;
+  string hash = 3;
+  string job_id = 4;
+  string state = 5;
+  uint64 created_at_ms = 6;
+  uint64 updated_at_ms = 7;
+  uint64 size = 8;
+  bool success = 9;
+  string error = 10;
+}
+
+message ListDownloadJobsResponse {
+  repeated DownloadResponse jobs = 1;
+}
+message GetStatsResponse {
+  string json = 1;
+  // Numeric fields to support non-JSON clients
+  uint64 total_documents = 2;
+  uint64 total_size = 3;
+  uint64 indexed_documents = 4;
+  uint64 vector_index_size = 5;
+  double compression_ratio = 6;
+}
+message DeleteResult {
+  string name = 1;
+  string hash = 2;
+  bool success = 3;
+  string error = 4;
+  int32 error_code = 5;
+}
+message DeleteResponse {
+  bool success = 1;
+  uint64 count = 2;
+  bool dry_run = 3;
+  uint64 failure_count = 4;
+  repeated DeleteResult results = 5;
+}
+message PrepareSessionResponse { uint64 warmed_count = 1; string message = 2; }
+
+// File history (PBI-043)
+message FileVersion {
+  string snapshot_id = 1;
+  string hash = 2;
+  uint64 size = 3;
+  int64 indexed_timestamp = 4;
+  int64 version = 5;
+}
+message FileHistoryResponse {
+  string filepath = 1;
+  repeated FileVersion versions = 2;
+  uint32 total_versions = 3;
+  bool found = 4;
+  string message = 5;
+}
+
+message CancelRequest {
+  uint64 target_request_id = 1;
+}
+
+message CatRequest {
+  string hash = 1;
+  string name = 2;
+}
+
+message CatResponse {
+  string hash = 1;
+  string name = 2;
+  bytes content = 3;
+  uint64 size = 4;
+  bool has_content = 5;
+}
+
+// Session management
+
+message UseSessionRequest {
+  string session_name = 1;
+}
+
+message FileHistoryRequest {
+  string filepath = 1;
+}
+
+// Prune/cleanup operations
+message PruneRequest {
+  repeated string categories = 1;  // build-artifacts, build-system, logs, cache, temp, etc.
+  repeated string extensions = 2;  // Specific extensions to prune
+  string older_than = 3;           // Duration string: 30d, 2w, 6m
+  string larger_than = 4;          // Size string: 10MB, 1GB
+  string smaller_than = 5;         // Size string: 1KB
+  repeated string exclude_patterns = 6;  // Paths to exclude
+  bool dry_run = 7;                // Don't actually delete
+  bool verbose = 8;                // Detailed output
+}
+
+message PruneResponse {
+  uint64 files_deleted = 1;
+  uint64 files_failed = 2;
+  uint64 total_bytes_freed = 3;
+  map<string, uint64> category_counts = 4;
+  map<string, uint64> category_sizes = 5;
+  repeated string deleted_paths = 6;
+  repeated string failed_paths = 7;
+  string error_message = 8;
+  string status_message = 9;
+}
+
+// Collection and snapshot operations
+message ListCollectionsRequest {
+  // No parameters needed - returns all collections
+}
+
+message ListCollectionsResponse {
+  repeated string collections = 1;
+  uint64 total_count = 2;
+}
+
+message ListSnapshotsRequest {
+  // No parameters
+}
+
+message SnapshotInfo {
+  string id = 1;
+  string label = 2;
+  string created_at = 3;
+  uint64 document_count = 4;
+}
+
+message ListSnapshotsResponse {
+  repeated SnapshotInfo snapshots = 1;
+  uint64 total_count = 2;
+}
+
+message RestoreCollectionRequest {
+  string collection = 1;
+  string output_directory = 2;
+  string layout_template = 3;
+  repeated string include_patterns = 4;
+  repeated string exclude_patterns = 5;
+  bool overwrite = 6;
+  bool create_dirs = 7;
+  bool dry_run = 8;
+}
+
+message RestoredFile {
+  string path = 1;
+  string hash = 2;
+  uint64 size = 3;
+  bool skipped = 4;
+  string skip_reason = 5;
+}
+
+message RestoreCollectionResponse {
+  uint64 files_restored = 1;
+  repeated RestoredFile files = 2;
+  bool dry_run = 3;
+}
+
+message RestoreSnapshotRequest {
+  string snapshot_id = 1;
+  string output_directory = 2;
+  string layout_template = 3;
+  repeated string include_patterns = 4;
+  repeated string exclude_patterns = 5;
+  bool overwrite = 6;
+  bool create_dirs = 7;
+  bool dry_run = 8;
+}
+
+message RestoreSnapshotResponse {
+  uint64 files_restored = 1;
+  repeated RestoredFile files = 2;
+  bool dry_run = 3;
+}
+
+// Graph maintenance requests/responses (PBI-009)
+message GraphRepairRequest {
+  bool dry_run = 1;
+}
+
+message GraphRepairResponse {
+  uint64 nodes_created = 1;
+  uint64 nodes_updated = 2;
+  uint64 edges_created = 3;
+  uint64 errors = 4;
+  repeated string issues = 5;
+  bool dry_run = 6;
+}
+
+message GraphValidateRequest {
+  // Empty for now
+}
+
+message GraphValidateResponse {
+  uint64 total_nodes = 1;
+  uint64 total_edges = 2;
+  uint64 orphaned_nodes = 3;
+  uint64 unreachable_nodes = 4;
+  repeated string issues = 5;
+}
+
+// KG Ingest types (PBI-093)
+message KgIngestNode {
+  string node_key = 1;
+  string label = 2;
+  string type = 3;
+  string properties = 4;  // JSON blob
+}
+
+message KgIngestEdge {
+  string src_node_key = 1;
+  string dst_node_key = 2;
+  string relation = 3;
+  float weight = 4;
+  string properties = 5;  // JSON blob
+}
+
+message KgIngestAlias {
+  string node_key = 1;
+  string alias = 2;
+  string source = 3;
+  float confidence = 4;
+}
+
+message KgIngestRequest {
+  repeated KgIngestNode nodes = 1;
+  repeated KgIngestEdge edges = 2;
+  repeated KgIngestAlias aliases = 3;
+  string document_hash = 4;
+  bool skip_existing_nodes = 5;  // false = upsert (default)
+  bool skip_existing_edges = 6;  // false = upsert (default)
+  string ns = 7;  // namespace the request acts for (governs aliases)
+}
+
+message KgIngestUnresolvedEdge {
+  string src_node_key = 1;
+  string dst_node_key = 2;
+  string relation = 3;
+  bool src_missing = 4;
+  bool dst_missing = 5;
+}
+
+message KgIngestResponse {
+  uint64 nodes_inserted = 1;
+  uint64 nodes_skipped = 2;
+  uint64 edges_inserted = 3;
+  uint64 edges_skipped = 4;
+  uint64 aliases_inserted = 5;
+  uint64 aliases_skipped = 6;
+  repeated string errors = 7;
+  bool success = 8;
+  uint64 nodes_updated = 9;
+  uint64 edges_updated = 10;
+  repeated KgIngestUnresolvedEdge unresolved_edges = 11;
+  uint64 aliases_updated = 12;
+  repeated KgIngestNsConflict ns_conflicts = 13;
+}
+
+message KgIngestNsConflict {
+  string kind = 1;
+  string node_key = 2;
+  string src_node_key = 3;
+  string dst_node_key = 4;
+  string relation = 5;
+  string existing_ns = 6;
+  string requested_ns = 7;
+  string reason = 8;
+}
+
+// Scoped removal is its own payload, not an ignorable KgIngestRequest flag.
+message KgRemoveRequest {
+  string ns = 1;        // required: matches properties.ns
+  string relation = 2;  // optional: only edges with this relation
+  bool dry_run = 3;
+  bool include_foreign_edges = 4;
+}
+
+message KgRemoveResponse {
+  uint64 nodes_removed = 1;
+  uint64 edges_removed = 2;
+  bool dry_run = 3;
+  uint64 foreign_edges_removed = 4;
+  bool refused = 5;
+}
+
+// First-class typed document/KG link operations. Endpoints are resolved daemon-side so CLI and
+// direct IPC clients share one ownership-safe path through WriteCoordinator.
+message GraphLinkRequest {
+  string src = 1;
+  string dst = 2;
+  string relation = 3;
+  float weight = 4;
+  string ns = 5;
+  string note = 6;
+  repeated KvPair properties = 7;
+  string cwd = 8;
+}
+
+message GraphLinkResponse {
+  string src_node_key = 1;
+  string dst_node_key = 2;
+  string relation = 3;
+  float weight = 4;
+  string ns = 5;
+  bool success = 6;
+  bool inserted = 7;
+  bool updated = 8;
+  bool skipped = 9;
+  uint64 nodes_inserted = 10;
+  uint64 nodes_updated = 11;
+  uint64 nodes_skipped = 12;
+  repeated KgIngestNsConflict ns_conflicts = 13;
+  repeated KgIngestUnresolvedEdge unresolved_edges = 14;
+  string properties_json = 15;
+}
+
+message GraphUnlinkRequest {
+  string src = 1;
+  string dst = 2;
+  string relation = 3;
+  string ns = 4;
+  bool dry_run = 5;
+  string cwd = 6;
+}
+
+message GraphUnlinkResponse {
+  string src_node_key = 1;
+  string dst_node_key = 2;
+  string relation = 3;
+  string ns = 4;
+  bool matched = 5;
+  bool removed = 6;
+  bool refused = 7;
+  string refuse_reason = 8;
+  bool dry_run = 9;
+}
+
+// Generic metadata value counts query (MCP client mode)
+message MetadataValueCount {
+  string value = 1;
+  uint64 count = 2;
+}
+
+message MetadataValueCountList {
+  repeated MetadataValueCount items = 1;
+}
+
+message MetadataValueCountsRequest {
+  repeated string keys = 1;  // e.g., ["collection"]
+}
+
+message MetadataValueCountsResponse {
+  // Map: key -> list of {value, count}
+  map<string, MetadataValueCountList> value_counts = 1;
+}
+
+// Graph Query types (PBI-009/093)
+message GraphNode {
+  int64 node_id = 1;
+  string node_key = 2;
+  string label = 3;
+  string type = 4;
+  string document_hash = 5;
+  string document_path = 6;
+  string snapshot_id = 7;
+  int32 distance = 8;
+  string properties = 9;  // JSON blob
+}
+
+message GraphQueryRequest {
+  string document_hash = 1;
+  string document_name = 2;
+  string snapshot_id = 3;
+  int64 node_id = 4;
+  bool list_by_type = 5;
+  string node_type = 6;
+  string node_key = 7;
+  bool list_types = 18;  // yams-66h: List available node types with counts
+  bool list_relations = 22;  // yams-kt5t: List relation types with counts
+  bool search_mode = 23;  // yams-kt5t: Search nodes by label pattern
+  string search_pattern = 24;  // yams-kt5t: Pattern for search mode
+  repeated string relation_filters = 8;
+  int32 max_depth = 9;
+  uint32 max_results = 10;
+  uint32 max_results_per_depth = 11;
+  bool reverse_traversal = 19;
+  bool isolated_mode = 20;  // Find isolated nodes (no incoming edges)
+  string isolated_relation = 21;  // Relation to check for isolation
+  string scope_to_snapshot = 12;
+  uint32 offset = 13;
+  uint32 limit = 14;
+  bool include_edge_properties = 15;
+  bool include_node_properties = 16;
+  bool hydrate_fully = 17;
+  string scope_path_prefix = 25;
+  string session_id = 99;
+}
+
+message NodeTypeCount {
+  string type = 1;
+  uint64 count = 2;
+}
+
+// yams-kt5t: Relation type count for --relations flag
+message RelationTypeCount {
+  string relation = 1;
+  uint64 count = 2;
+}
+
+message GraphEdge {
+  int64 edge_id = 1;
+  int64 src_node_id = 2;
+  int64 dst_node_id = 3;
+  string relation = 4;
+  float weight = 5;
+  string properties = 6;
+}
+
+message GraphQueryResponse {
+  GraphNode origin_node = 1;
+  repeated GraphNode connected_nodes = 2;
+  uint64 total_nodes_found = 3;
+  uint64 total_edges_traversed = 4;
+  bool truncated = 5;
+  int32 max_depth_reached = 6;
+  int64 query_time_ms = 7;
+  bool kg_available = 8;
+  string warning = 9;
+  repeated NodeTypeCount node_type_counts = 10;  // yams-66h: Node type counts for --list-types
+  repeated GraphEdge edges = 11;
+  repeated RelationTypeCount relation_type_counts = 12;  // yams-kt5t: Relation type counts
+}
+
+message GraphExploreRequest {
+  reserved 9, 10, 13;
+
+  string query = 1;
+  uint64 max_files = 2;
+  uint64 max_symbols = 3;
+  uint64 max_total_chars = 4;
+  uint64 max_chars_per_file = 5;
+  uint64 max_snippet_lines = 6;
+  bool include_line_numbers = 7;
+  bool include_relationships = 8;
+  bool include_code = 11;
+  bool include_tests = 12;
+  string scope_path_prefix = 14;
+}
+
+message GraphExploreSymbol {
+  string node_key = 1;
+  string label = 2;
+  string qualified_name = 3;
+  string kind = 4;
+  string file_path = 5;
+  bool has_start_line = 6;
+  int32 start_line = 7;
+  bool has_end_line = 8;
+  int32 end_line = 9;
+  double score = 10;
+  bool exact_match = 11;
+  bool generated_or_cache = 12;
+  bool test_file = 13;
+}
+
+message GraphExploreSnippet {
+  string file_path = 1;
+  string language = 2;
+  string mode = 3;
+  bool has_start_line = 4;
+  int32 start_line = 5;
+  bool has_end_line = 6;
+  int32 end_line = 7;
+  string heading = 8;
+  string content = 9;
+  repeated GraphExploreSymbol symbols = 10;
+  bool truncated = 11;
+}
+
+message GraphExploreRelation {
+  string relation = 1;
+  string source_node_key = 2;
+  string source_label = 3;
+  string target_node_key = 4;
+  string target_label = 5;
+  float weight = 6;
+  double confidence = 7;
+  string provenance = 8;
+}
+
+message GraphExploreResponse {
+  string query = 1;
+  repeated GraphExploreSymbol entry_symbols = 2;
+  repeated GraphExploreSnippet files = 3;
+  repeated GraphExploreRelation relationships = 4;
+  repeated string warnings = 5;
+  uint64 total_symbols_considered = 6;
+  uint64 total_files_considered = 7;
+  uint64 emitted_chars = 8;
+  bool kg_available = 9;
+  bool truncated = 10;
+  uint64 snippet_render_us = 11;
+  uint64 snippets_rendered = 12;
+}
+
+message GraphSymbolLookupRequest {
+  string symbol = 1;
+  bool has_file = 2;
+  string file = 3;
+  bool has_line = 4;
+  int32 line = 5;
+  uint64 max_files = 6;
+  uint64 max_symbols = 7;
+  uint64 max_total_chars = 8;
+  uint64 max_chars_per_file = 9;
+  uint64 max_snippet_lines = 10;
+  bool include_line_numbers = 11;
+  bool include_code = 12;
+}
+
+message GraphSymbolLookupResponse {
+  string symbol = 1;
+  repeated GraphExploreSymbol matches = 2;
+  repeated GraphExploreSnippet snippets = 3;
+  repeated GraphExploreRelation trail = 4;
+  repeated string warnings = 5;
+  bool ambiguous = 6;
+  bool truncated = 7;
+  uint64 snippet_render_us = 8;
+  uint64 snippets_rendered = 9;
+}
+
+message GraphTraceRequest {
+  string from = 1;
+  string to = 2;
+  uint64 max_depth = 3;
+  uint64 max_files = 4;
+  uint64 max_symbols = 5;
+  uint64 max_total_chars = 6;
+  uint64 max_chars_per_file = 7;
+  uint64 max_snippet_lines = 8;
+  bool include_line_numbers = 9;
+}
+
+message GraphTraceResponse {
+  string from = 1;
+  string to = 2;
+  repeated GraphExploreRelation path = 3;
+  repeated GraphExploreSnippet snippets = 4;
+  repeated string warnings = 5;
+  bool found = 6;
+  bool truncated = 7;
+  uint64 snippet_render_us = 8;
+  uint64 snippets_rendered = 9;
+}
+
+// Document repair (RepairService)
+message RepairRequest {
+  // Operation flags
+  bool repair_orphans = 1;
+  bool repair_mime = 2;
+  bool repair_downloads = 3;
+  bool repair_path_tree = 4;
+  bool repair_chunks = 5;
+  bool repair_block_refs = 6;
+  bool repair_fts5 = 7;
+  bool repair_embeddings = 8;
+  bool repair_stuck_docs = 9;
+  bool repair_dedupe = 20;
+  bool repair_graph = 19;
+  bool repair_topology = 21;
+  bool optimize_db = 10;
+  bool repair_all = 11;
+
+  // Options
+  bool dry_run = 12;
+  bool verbose = 13;
+  bool force = 14;
+  bool foreground = 15;
+  string embedding_model = 16;
+  repeated string include_mime = 17;
+  int32 max_retries = 18;
+  bool remove_corrupt = 22;
+}
+
+message RepairOperationResult {
+  string operation = 1;
+  uint64 processed = 2;
+  uint64 succeeded = 3;
+  uint64 failed = 4;
+  uint64 skipped = 5;
+  string message = 6;
+}
+
+// Streaming progress event emitted during repair
+message RepairEvent {
+  string phase = 1;     // scanning | repairing | completed | error
+  string operation = 2; // orphans | mime | fts5 | embeddings | stuck_docs | ...
+  uint64 processed = 3;
+  uint64 total = 4;
+  uint64 succeeded = 5;
+  uint64 failed = 6;
+  uint64 skipped = 7;
+  string message = 8;
+}
+
+// Final response after all requested repair operations complete
+message RepairResponse {
+  bool success = 1;
+  uint64 total_operations = 2;
+  uint64 total_succeeded = 3;
+  uint64 total_failed = 4;
+  uint64 total_skipped = 5;
+  repeated string errors = 6;
+  repeated RepairOperationResult operation_results = 7;
+}
+
+// Lifecycle-owned memory-sync control. `value` is bytes so publish/read remain
+// binary-safe for `yams p2p ... @file` without a UTF-8 conversion.
+message MemorySyncRequest {
+  enum Operation {
+    PUBLISH = 0;
+    READ = 1;
+    STATUS = 2;
+    DELETE = 3;
+    CONNECT = 4;
+    DISCONNECT = 5;
+    PEERS = 6;
+    IDENTITY = 7;
+    ENROLL = 8;
+    FORGET = 9;
+  }
+  Operation operation = 1;
+  string key = 2;
+  bytes value = 3;
+}
+
+message MemorySyncResponse {
+  bool published = 1;
+  bool started = 2;
+  bytes value = 3;
+  uint64 records = 4;
+  string backend = 5;
+  string node_id = 6;
+  uint64 quarantined_records = 7;
+  uint64 auth_failures = 8;
+  uint64 successful_cycles = 9;
+  uint64 failed_cycles = 10;
+  uint64 last_success_age_ms = 11;
+  string corpus_id = 12;
+  uint64 corpus_epoch = 13;
+  string mode = 14;
+  string trust_mode = 15;
+  uint64 peer_count = 16;
+  uint64 inbound_sessions = 17;
+  uint64 inbound_failures = 18;
+  string last_inbound_failure_stage = 19;
+  string last_inbound_failure = 20;
+  uint64 last_inbound_failure_age_ms = 21;
+  // Apply-path health. apply_failed_cycles counts reconciled cycles in which an inbound apply
+  // stage hard-failed; failed_cycles keeps meaning reconciliation failures. deferred_* are the
+  // records each stage left pending because a replicated prerequisite has not arrived yet.
+  uint64 apply_cycles = 22;
+  uint64 apply_failed_cycles = 23;
+  uint64 deferred_content = 24;
+  uint64 deferred_metadata = 25;
+  uint64 deferred_vector = 26;
+  uint64 deferred_topology = 27;
+  uint64 oldest_deferral_age_ms = 28;
+  uint64 apply_failures_content = 29;
+  uint64 apply_failures_metadata = 30;
+  uint64 apply_failures_vector = 31;
+  uint64 apply_failures_topology = 32;
+  string last_apply_failure_stage = 33;
+  string last_apply_failure = 34;
+  uint64 last_apply_failure_age_ms = 35;
+  uint64 publish_skipped_cycles = 36;
+  uint64 publish_failed_cycles = 37;
+  // Writers durably quarantined for contradicting their authenticated history, and outbound
+  // session outcomes. Session failures in either direction are transient and retried.
+  uint64 quarantined_writers = 38;
+  uint64 outbound_sessions = 39;
+  uint64 outbound_failures = 40;
+  string last_outbound_failure = 41;
+  uint64 last_outbound_failure_age_ms = 42;
+  // Error of the current run of failed reconciliation cycles; empty after a success.
+  string last_sync_error = 43;
+  uint64 last_sync_error_age_ms = 44;
+}
+
+// ENVELOPE
+message Envelope {
+  // Removed messages; never reuse these numbers or names.
+  reserved 41, 43, 44, 45, 56, 128, 129, 141, 143, 144, 153, 154, 155, 156;
+  reserved "list_sessions_request", "add_path_selector_request", "remove_path_selector_request", "list_tree_diff_request", "graph_path_history_request", "list_sessions_response", "list_tree_diff_response", "graph_path_history_response", "batch_request", "batch_response", "graph_impact_request", "graph_impact_response", "graph_affected_tests_request", "graph_affected_tests_response";
+  uint32 version = 1;
+  uint64 request_id = 2;
+  string session_id = 3;
+  string client_version = 4;
+  bool expects_streaming_response = 5;  // Client indicates if it expects chunked/streaming response
+  oneof payload {
+    // Requests
+    PingRequest ping_request = 10;
+    SearchRequest search_request = 11;
+    GetRequest get_request = 13;
+    GetInitRequest get_init_request = 14;
+    GetChunkRequest get_chunk_request = 15;
+    GetEndRequest get_end_request = 16;
+    DeleteRequest delete_request = 17;
+    UnlinkPathRequest unlink_path_request = 190;
+    ListRequest list_request = 18;
+    ShutdownRequest shutdown_request = 19;
+    StatusRequest status_request = 20;
+    GenerateEmbeddingRequest generate_embedding_request = 21;
+    BatchEmbeddingRequest batch_embedding_request = 22;
+    LoadModelRequest load_model_request = 23;
+    UnloadModelRequest unload_model_request = 24;
+    ModelStatusRequest model_status_request = 25;
+    AddDocumentRequest add_document_request = 26;
+    GrepRequest grep_request = 27;
+    UpdateDocumentRequest update_document_request = 28;
+    DownloadRequest download_request = 29;
+    DownloadStatusRequest download_status_request = 59;
+    CancelDownloadJobRequest cancel_download_job_request = 60;
+    ListDownloadJobsRequest list_download_jobs_request = 61;
+    GetStatsRequest get_stats_request = 30;
+    PrepareSessionRequest prepare_session_request = 31;
+    EmbedDocumentsRequest embed_documents_request = 32;
+    // Plugin requests
+    PluginScanRequest plugin_scan_request = 33;
+    PluginLoadRequest plugin_load_request = 34;
+    PluginUnloadRequest plugin_unload_request = 35;
+    PluginTrustListRequest plugin_trust_list_request = 36;
+    PluginTrustAddRequest plugin_trust_add_request = 37;
+    PluginTrustRemoveRequest plugin_trust_remove_request = 38;
+    CancelRequest cancel_request = 39;
+    CatRequest cat_request = 40;
+    // Session requests
+    UseSessionRequest use_session_request = 42;
+    // Tree diff requests (PBI-043)
+    FileHistoryRequest file_history_request = 46;
+    // Prune request
+    PruneRequest prune_request = 47;
+    // Collection and snapshot requests
+    ListCollectionsRequest list_collections_request = 48;
+    ListSnapshotsRequest list_snapshots_request = 49;
+    RestoreCollectionRequest restore_collection_request = 50;
+    RestoreSnapshotRequest restore_snapshot_request = 51;
+    // Graph maintenance requests (PBI-009)
+    GraphRepairRequest graph_repair_request = 52;
+    GraphValidateRequest graph_validate_request = 53;
+    // KG Ingest request (PBI-093)
+    KgIngestRequest kg_ingest_request = 54;
+    KgRemoveRequest kg_remove_request = 191;
+    GraphLinkRequest graph_link_request = 193;
+    GraphUnlinkRequest graph_unlink_request = 194;
+    // Graph query requests
+    GraphQueryRequest graph_query_request = 55;
+    GraphExploreRequest graph_explore_request = 62;
+    MetadataValueCountsRequest metadata_value_counts_request = 57;
+    // Document repair request (RepairService)
+    RepairRequest repair_request = 58;
+    MemorySyncRequest memory_sync_request = 64;
+
+    // Responses
+    SuccessResponse success_response = 100;
+    ErrorResponse error = 101;
+    PongResponse pong_response = 102;
+    SearchResponse search_response = 103;
+    AddResponse add_response = 104;
+    GetResponse get_response = 105;
+    GetInitResponse get_init_response = 106;
+    GetChunkResponse get_chunk_response = 107;
+    StatusResponse status_response = 108;
+    EmbeddingResponse embedding_response = 109;
+    BatchEmbeddingResponse batch_embedding_response = 110;
+    ModelLoadResponse model_load_response = 111;
+    ModelStatusResponse model_status_response = 112;
+    ListResponse list_response = 113;
+    AddDocumentResponse add_document_response = 114;
+    GrepResponse grep_response = 115;
+    UpdateDocumentResponse update_document_response = 116;
+    GetStatsResponse get_stats_response = 117;
+    DownloadResponse download_response = 118;
+    ListDownloadJobsResponse list_download_jobs_response = 147;
+    DeleteResponse delete_response = 119;
+    PrepareSessionResponse prepare_session_response = 120;
+    EmbedDocumentsResponse embed_documents_response = 121;
+    // Streaming events
+    EmbedEvent embed_event = 122;
+    ModelLoadEvent model_load_event = 123;
+    // Plugin responses
+    PluginScanResponse plugin_scan_response = 124;
+    PluginLoadResponse plugin_load_response = 125;
+    PluginTrustListResponse plugin_trust_list_response = 126;
+    CatResponse cat_response = 127;
+    // Tree diff responses (PBI-043)
+    FileHistoryResponse file_history_response = 130;
+    PathTreeResponse path_tree_response = 131;
+    // Prune response
+    PruneResponse prune_response = 132;
+    // Collection and snapshot responses
+    ListCollectionsResponse list_collections_response = 133;
+    ListSnapshotsResponse list_snapshots_response = 134;
+    RestoreCollectionResponse restore_collection_response = 135;
+    RestoreSnapshotResponse restore_snapshot_response = 136;
+    // Graph maintenance responses (PBI-009)
+    GraphRepairResponse graph_repair_response = 137;
+    GraphValidateResponse graph_validate_response = 138;
+    // KG Ingest response (PBI-093)
+    KgIngestResponse kg_ingest_response = 139;
+    KgRemoveResponse kg_remove_response = 192;
+    GraphLinkResponse graph_link_response = 195;
+    GraphUnlinkResponse graph_unlink_response = 196;
+    // Graph query responses
+    GraphQueryResponse graph_query_response = 140;
+    GraphExploreResponse graph_explore_response = 148;
+    GraphSymbolLookupRequest graph_symbol_lookup_request = 149;
+    GraphSymbolLookupResponse graph_symbol_lookup_response = 150;
+    GraphTraceRequest graph_trace_request = 151;
+    GraphTraceResponse graph_trace_response = 152;
+    MetadataValueCountsResponse metadata_value_counts_response = 142;
+    // Document repair responses + streaming event (RepairService)
+    RepairResponse repair_response = 145;
+    RepairEvent repair_event = 146;
+    MemorySyncResponse memory_sync_response = 157;
+
+  }
+}
+

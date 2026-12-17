@@ -64,7 +64,7 @@ export type FindingTopic = z.infer<typeof FindingTopic>
 
 export const FindingSchema = z.object({
   // Identity
-  id: z.string().optional().describe("Auto-generated if not provided"),
+  id: z.string().min(1).describe("Unique finding identifier"),
   agent_id: z.string().min(1).describe("Agent that produced this finding"),
 
   // Classification
@@ -85,7 +85,12 @@ export const FindingSchema = z.object({
 
   // Lifecycle
   status: FindingStatus.default("published"),
+  created_at: z.string().optional(),
+  updated_at: z.string().optional(),
+  acknowledged_by: z.string().optional(),
+  acknowledged_at: z.string().optional(),
   resolved_by: z.string().optional().describe("Agent that resolved this"),
+  resolved_at: z.string().optional(),
   resolution: z.string().optional().describe("How it was resolved"),
 
   // Persistence
@@ -150,7 +155,7 @@ export type Artifact = z.infer<typeof ArtifactSchema>
 
 export const TaskSchema = z.object({
   // Identity
-  id: z.string().optional().describe("Auto-generated if not provided"),
+  id: z.string().min(1).describe("Unique task identifier"),
 
   // Description
   title: z.string().min(1).max(200).describe("What needs to be done"),
@@ -179,6 +184,11 @@ export const TaskSchema = z.object({
   // Context
   context_id: z.string().optional().describe("Groups related tasks"),
   parent_task: z.string().optional().describe("For subtasks"),
+
+  // Timestamps
+  created_at: z.string().optional(),
+  updated_at: z.string().optional(),
+  completed_at: z.string().optional(),
 
   // Failure handling
   error: z.string().optional().describe("Error message if failed"),
@@ -224,6 +234,8 @@ export const ContextSchema = z.object({
 
   // Lifecycle
   status: ContextStatus.default("active"),
+  created_at: z.string().optional(),
+  updated_at: z.string().optional(),
 
   // Summary (for compaction)
   summary: z.string().optional().describe("AI-generated summary"),
@@ -409,6 +421,7 @@ export interface BlackboardEvent {
   // Event-specific data for matching
   topic?: string
   severity?: FindingSeverity
+  confidence?: number
   status?: string
   context_id?: string
   title: string
