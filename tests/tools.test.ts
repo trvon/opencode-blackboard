@@ -83,6 +83,14 @@ test("registers all legacy blackboard tools plus graph link/unlink tools", async
     "bb_workflow_claim",
     "bb_workflow_transition",
     "bb_workflow_revise",
+    "bb_rlm_load",
+    "bb_rlm_peek",
+    "bb_llm_query",
+    "bb_llm_query_batched",
+    "bb_rlm_handles",
+    "bb_rlm_wait",
+    "bb_rlm_jobs",
+    "bb_rlm_query",
   ]
   for (const name of expected) {
     const tool = tools.get(name)

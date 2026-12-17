@@ -2,10 +2,13 @@ import type { Plugin } from "@opencode/plugin"
 
 import type { YamsBlackboard } from "./blackboard.js"
 import { ControllerRuntime } from "./controllers/runtime.js"
+import { DEFAULT_RECURSE_CONFIG, type RecurseConfig } from "./recurse/config.js"
+import { RecurseRuntime } from "./recurse/runtime.js"
 import { registerAgentTools } from "./tools/agents.js"
 import { registerContextTools } from "./tools/context.js"
 import { registerControllerTools } from "./tools/controllers.js"
 import { registerFindingTools } from "./tools/findings.js"
+import { registerRecurseTools } from "./tools/recurse.js"
 import { registerSearchTools } from "./tools/search.js"
 import { registerSubscriptionTools } from "./tools/subscriptions.js"
 import { registerTaskTools } from "./tools/tasks.js"
@@ -16,10 +19,13 @@ export async function registerBlackboardPlugin(
   ctx: Plugin.Context,
   blackboard: YamsBlackboard,
   state: BlackboardToolState = {},
+  recurseConfig: RecurseConfig = DEFAULT_RECURSE_CONFIG,
 ): Promise<() => Promise<void>> {
   const controllers = new ControllerRuntime(ctx, blackboard)
   await controllers.start()
-  const runtime = { blackboard, state, controllers }
+  const recurse = new RecurseRuntime(ctx, { config: recurseConfig })
+  await recurse.start()
+  const runtime = { blackboard, state, controllers, recurse }
   const toolRegistration = await ctx.tool.transform((editor) => {
     registerAgentTools(editor, runtime)
     registerFindingTools(editor, runtime)
@@ -29,6 +35,7 @@ export async function registerBlackboardPlugin(
     registerUtilityTools(editor, runtime)
     registerSubscriptionTools(editor, runtime)
     registerControllerTools(editor, runtime)
+    registerRecurseTools(editor, recurse)
   })
 
   const hookRegistration = await ctx.session.hook("compaction", async (event) => {
@@ -54,9 +61,13 @@ export async function registerBlackboardPlugin(
       await controllers.stop()
     } finally {
       try {
-        await hookRegistration.dispose()
+        await recurse.stop()
       } finally {
-        await toolRegistration.dispose()
+        try {
+          await hookRegistration.dispose()
+        } finally {
+          await toolRegistration.dispose()
+        }
       }
     }
   }

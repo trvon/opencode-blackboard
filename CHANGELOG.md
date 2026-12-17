@@ -5,7 +5,8 @@
 ### Features
 
 * Add YAMS-backed loops and workflows (`bb_loop_*`, `bb_workflow_*`) with CAS lifecycle updates, leases, transitions, immutable workflow revisions, cron/interval and event scheduling, idle nudges, expiry/fire caps, and per-instance isolation.
-* Add `THIRD_PARTY_NOTICES.md` for MIT-licensed behavior adapted from pi-loop.
+* Add RLM/recursion tools (`bb_rlm_load`, `bb_rlm_peek`, `bb_rlm_handles`, `bb_llm_query`, `bb_llm_query_batched`, `bb_rlm_query`, `bb_rlm_wait`, `bb_rlm_jobs`, and advisor-gated `bb_rlm_advise`) with guarded handle storage, worker concurrency/call budgets, background jobs, read-only recursive child sessions, advisor verdict guidance, and Code Mode structured outputs.
+* Add `THIRD_PARTY_NOTICES.md` for MIT-licensed behavior adapted from pi-loop and pi-recurse.
 
 ## 2.0.0 (2026-12-17)
 

@@ -39,6 +39,30 @@ export {
 export { resolveSocketPath, resolveConfigPath, parseDaemonSocketPathFromConfig } from "./daemon/socket_path.js"
 export { parsePluginOptions } from "./plugin_options.js"
 export type { YamsBlackboardPluginOptions } from "./plugin_options.js"
+export {
+  DEFAULT_RECURSE_CONFIG,
+  WORKER_SYSTEM_PROMPT,
+  parseModelSpec,
+  parseModelSpecString,
+  parseRecurseOptions,
+} from "./recurse/config.js"
+export type { ModelSpec, RecurseConfig, RecurseExposure } from "./recurse/config.js"
+export { HandleStore } from "./recurse/handles.js"
+export { Advisor, parseVerdict } from "./recurse/advisor.js"
+export { Worker, openCodeWorkerRuntime } from "./recurse/worker.js"
+export {
+  CHILD_SYSTEM_PROMPT,
+  InProcessChildRunner,
+  OpenCodeChildRunner,
+  READ_ONLY_CHILD_PERMISSIONS,
+  childPrompt,
+  extractLastAssistantAnswer,
+  validatePermissionRuleset,
+} from "./recurse/child.js"
+export type { ChildRequest, ChildResult, ChildRunner } from "./recurse/child.js"
+export type { WorkerRuntime, QueryInput, QueryResult } from "./recurse/worker.js"
+export { JobStore, MAX_JOBS } from "./recurse/jobs.js"
+export { RecurseRuntime } from "./recurse/runtime.js"
 export { YamsBlackboard, BLACKBOARD_GRAPH_NS } from "./blackboard.js"
 export type { YamsBlackboardOptions } from "./blackboard.js"
 export { registerBlackboardPlugin } from "./runtime.js"
@@ -61,7 +85,12 @@ export const YamsBlackboardPlugin = Plugin.define({
       workspaceCwd: ctx.location?.directory,
     })
     const state: { currentContextId?: string } = {}
-    const disposeRegistrations = await registerBlackboardPlugin(ctx, blackboard, state)
+    const disposeRegistrations = await registerBlackboardPlugin(
+      ctx,
+      blackboard,
+      state,
+      options.recurse,
+    )
     return async () => {
       try {
         await disposeRegistrations()

@@ -234,6 +234,38 @@ the plugin instance.
 Events include `confidence` for findings, so `min_confidence` and severity
 filters reject events that omit matching values.
 
+## RLM & Recursion Runtime
+
+The plugin includes an in-memory per-session RLM runtime adapted from pi-recurse:
+
+- **Handles** — `HandleStore` loads literal text or workspace files/globs into
+  bounded handles with byte/handle caps, workspace-root containment, symlink
+  rejection, regular-file checks, excludes, binary skipping, line/char slices,
+  and per-line grep. Child sessions receive scoped views that borrow assigned
+  handles without copying text.
+- **Worker adapter** — `Worker` calls OpenCode `ctx.experimental.generate.text`
+  with a validated `{providerID, id, variant?}` model reference (or the session
+  default), folding system prompts into the prompt text. It enforces max prompt
+  chars, a global call budget, and per-worker concurrency, and reports
+  text-only `stop_reason`/`truncated`/`empty`/`duration_ms` metadata.
+- **Background jobs** — per-session `JobStore` (max 64) supports start/list/
+  wait/cancel/dispose for `bb_llm_query`, `bb_llm_query_batched`, and
+  `bb_rlm_query`. Uncollected jobs trigger a one-shot idle reminder.
+- **Recursive children** — `bb_rlm_query` creates a child session with a
+  validated read-only `Permission.Ruleset` (denies edit/write/patch/bash/shell),
+  injects assigned handle summaries + task prompt, enforces `childMaxTurns` via
+  the `experimental.step` hook + `session.interrupt`, applies timeouts/abort,
+  extracts the final assistant text, and removes the child session. A
+  `ChildRunner` injection point and `InProcessChildRunner` fallback are
+  provided when child session APIs are unavailable.
+- **Advisor & steering** — `bb_rlm_advise` (registered only when `advisor` is
+  configured) parses an `approve`/`revise`/`unclear` verdict. When `steer` is
+  enabled, a `context` hook injects RLM/advisor guidance and an
+  `experimental.idle` hook sends at most one review reminder for substantial
+  unreviewed work, tracked via tool `execute.after` hooks.
+- **Cleanup** — handlers and background jobs are cleared on `session.deleted`
+  and plugin unload.
+
 ## Search, Grep, and Graph
 
 - `search` uses daemon `SearchRequest` with explicit `search_type: "hybrid"`,

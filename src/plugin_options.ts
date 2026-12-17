@@ -4,6 +4,7 @@ import {
   DEFAULT_CONNECT_TIMEOUT_MS,
   DEFAULT_REQUEST_TIMEOUT_MS,
 } from "./daemon/client.js"
+import { type RecurseConfig, parseRecurseOptions } from "./recurse/config.js"
 
 export interface YamsBlackboardPluginOptions {
   socketPath?: string
@@ -11,6 +12,7 @@ export interface YamsBlackboardPluginOptions {
   connectTimeoutMs: number
   defaultScope: "session" | "persistent"
   instanceId?: string
+  recurse: RecurseConfig
 }
 
 function readPositiveNumber(raw: unknown, key: string, fallback: number): number {
@@ -64,5 +66,6 @@ export function parsePluginOptions(options: PluginOptions | undefined): YamsBlac
     ),
     defaultScope: scope === "session" ? "session" : "persistent",
     instanceId: typeof instanceId === "string" ? instanceId : undefined,
+    recurse: parseRecurseOptions(options?.recurse),
   }
 }
