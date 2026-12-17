@@ -1142,6 +1142,7 @@ ${blockedTasks.length ? `- ${blockedTasks.length} tasks blocked` : ""}
         filterTags: [entity, ...baseTags],
         matchAllTags: true,
         maxMatches: limit,
+        resultLimit: limit,
         showLineNumbers: true,
         showFilename: true,
         regexOnly: true,
