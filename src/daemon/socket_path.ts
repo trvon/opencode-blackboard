@@ -143,9 +143,11 @@ export function parseDaemonSocketPathFromConfig(text: string): string | undefine
       continue
     }
     if (!inDaemonSection) continue
-    const match = /^socket_path\s*=\s*(.+)$/.exec(line)
-    if (!match) continue
-    const rhs = stripTomlComment(match[1]!)
+    const equals = line.indexOf("=")
+    if (equals === -1 || line.slice(0, equals).trim() !== "socket_path") continue
+    const value = line.slice(equals + 1).trim()
+    if (!value) continue
+    const rhs = stripTomlComment(value)
     if (!rhs) return undefined
     const parsed = parseTomlString(rhs)
     if (parsed !== undefined) return parsed
