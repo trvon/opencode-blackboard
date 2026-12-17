@@ -9,8 +9,10 @@
 
 import { Plugin } from "@opencode/plugin"
 
+import { YamsBlackboard } from "./blackboard.js"
 import { YamsDaemonClient } from "./daemon/client.js"
 import { parsePluginOptions } from "./plugin_options.js"
+import { registerBlackboardPlugin } from "./runtime.js"
 
 export { YamsDaemonClient } from "./daemon/client.js"
 export type {
@@ -37,10 +39,14 @@ export {
 export { resolveSocketPath, resolveConfigPath, parseDaemonSocketPathFromConfig } from "./daemon/socket_path.js"
 export { parsePluginOptions } from "./plugin_options.js"
 export type { YamsBlackboardPluginOptions } from "./plugin_options.js"
+export { YamsBlackboard, BLACKBOARD_GRAPH_NS } from "./blackboard.js"
+export type { YamsBlackboardOptions } from "./blackboard.js"
+export { registerBlackboardPlugin } from "./runtime.js"
+export type { BlackboardToolState } from "./tool_runtime.js"
 
 export const YamsBlackboardPlugin = Plugin.define({
   id: "yams-blackboard",
-  setup(ctx) {
+  async setup(ctx) {
     const options = parsePluginOptions(ctx.options)
     // The connection is opened lazily on first use so OpenCode can load the
     // plugin before the YAMS daemon is running.
@@ -49,8 +55,19 @@ export const YamsBlackboardPlugin = Plugin.define({
       requestTimeoutMs: options.requestTimeoutMs,
       connectTimeoutMs: options.connectTimeoutMs,
     })
-    return () => {
-      client.dispose()
+    const blackboard = new YamsBlackboard(client, {
+      defaultScope: options.defaultScope,
+      instanceId: options.instanceId,
+      workspaceCwd: ctx.location?.directory,
+    })
+    const state: { currentContextId?: string } = {}
+    const disposeRegistrations = await registerBlackboardPlugin(ctx, blackboard, state)
+    return async () => {
+      try {
+        await disposeRegistrations()
+      } finally {
+        client.dispose()
+      }
     }
   },
 })

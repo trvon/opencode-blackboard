@@ -41,7 +41,10 @@ import type {
 export interface YamsBlackboardOptions {
   defaultScope?: "session" | "persistent"
   instanceId?: string
+  workspaceCwd?: string
 }
+
+export const BLACKBOARD_GRAPH_NS = "opencode-blackboard"
 
 type RegisterAgentInput = Omit<AgentCard, "registered_at" | "status"> & {
   status?: AgentCard["status"]
@@ -136,10 +139,12 @@ export class YamsBlackboard {
   readonly instanceId: string
   readonly store: BlackboardDocumentStore
   readonly defaultScope: "session" | "persistent"
+  readonly workspaceCwd?: string
 
   constructor(rpc: BlackboardRpc, options: YamsBlackboardOptions = {}) {
     this.instanceId = options.instanceId ?? randomUUID()
     this.defaultScope = options.defaultScope ?? "persistent"
+    this.workspaceCwd = options.workspaceCwd
     this.store = new BlackboardDocumentStore(rpc, this.instanceId)
   }
 
@@ -1153,30 +1158,119 @@ ${blockedTasks.length ? `- ${blockedTasks.length} tasks blocked` : ""}
     return output.slice(0, limit)
   }
 
+  private isBlackboardIdCandidate(ref: string): boolean {
+    if (!ref) return false
+    if (/^[0-9a-f]{64}$/i.test(ref)) return false
+    if (ref.includes("/") || ref.includes("\\")) return false
+    if (ref.includes(":")) return false
+    return true
+  }
+
+  private isKgNodeKey(ref: string): boolean {
+    if (!ref) return false
+    const colon = ref.indexOf(":")
+    if (colon <= 0 || colon === ref.length - 1) return false
+    const prefix = ref.slice(0, colon)
+    if (prefix.includes("/") || prefix.includes("\\")) return false
+    // Exclude Windows drive forms like C:foo.
+    if (prefix.length === 1 && /^[A-Za-z]$/.test(prefix)) return false
+    return true
+  }
+
+  async resolveEntityHash(ref: string): Promise<string | null> {
+    if (/^[0-9a-f]{64}$/i.test(ref)) return ref.toLowerCase()
+    if (ref.startsWith("doc:") && /^[0-9a-f]{64}$/i.test(ref.slice(4))) {
+      return ref.slice(4).toLowerCase()
+    }
+    if (!this.isBlackboardIdCandidate(ref)) return null
+    return this.store.resolveBlackboardHashById(ref)
+  }
+
+  async linkEntities(input: {
+    src: string
+    dst: string
+    relation: string
+    weight?: number
+    note?: string
+    properties?: Record<string, string>
+  }) {
+    let src = input.src
+    let dst = input.dst
+    if (this.isBlackboardIdCandidate(src)) {
+      src = (await this.store.resolveBlackboardHashById(src)) ?? src
+    }
+    if (this.isBlackboardIdCandidate(dst)) {
+      dst = (await this.store.resolveBlackboardHashById(dst)) ?? dst
+    }
+    const properties = { ...(input.properties ?? {}) }
+    if (properties.ns !== undefined && properties.ns !== "" && properties.ns !== BLACKBOARD_GRAPH_NS) {
+      throw new Error(
+        `Link properties.ns '${properties.ns}' conflicts with plugin namespace '${BLACKBOARD_GRAPH_NS}'`,
+      )
+    }
+    delete properties.ns
+    let note = input.note ?? ""
+    if (properties.note !== undefined) {
+      if (input.note !== undefined && properties.note !== input.note) {
+        throw new Error("Link properties.note conflicts with the note argument")
+      }
+      note = properties.note
+      delete properties.note
+    }
+    return this.store.rpc.graphLink({
+      src,
+      dst,
+      relation: input.relation,
+      weight: input.weight ?? 1,
+      ns: BLACKBOARD_GRAPH_NS,
+      note,
+      properties: Object.keys(properties).length > 0 ? properties : undefined,
+      cwd: this.workspaceCwd ?? "",
+    })
+  }
+
+  async unlinkEntities(input: {
+    src: string
+    dst: string
+    relation: string
+    dryRun?: boolean
+  }) {
+    let src = input.src
+    let dst = input.dst
+    if (this.isBlackboardIdCandidate(src)) {
+      src = (await this.store.resolveBlackboardHashById(src)) ?? src
+    }
+    if (this.isBlackboardIdCandidate(dst)) {
+      dst = (await this.store.resolveBlackboardHashById(dst)) ?? dst
+    }
+    return this.store.rpc.graphUnlink({
+      src,
+      dst,
+      relation: input.relation,
+      ns: BLACKBOARD_GRAPH_NS,
+      dryRun: input.dryRun ?? false,
+      cwd: this.workspaceCwd ?? "",
+    })
+  }
+
   async getConnections(
     entityPath: string,
     depth = 2,
   ): Promise<{ nodes: Array<Record<string, unknown>>; edges: Array<Record<string, unknown>> }> {
     try {
-      let hash: string | undefined
-      const docByName = await this.store.rpc.listDocuments({
-        namePattern: entityPath,
-        limit: 1,
-        offset: 0,
-        showMetadata: true,
-        showTags: true,
-        showSnippets: false,
-      })
-      if (docByName.items.length > 0) hash = docByName.items[0]!.hash
-      const response = await this.store.rpc.graphQuery({
+      const hash = await this.resolveEntityHash(entityPath)
+      const query = {
         documentHash: hash ?? "",
-        documentName: hash ? "" : entityPath,
+        documentName:
+          hash === null && !this.isKgNodeKey(entityPath) ? entityPath : "",
+        nodeKey: hash === null && this.isKgNodeKey(entityPath) ? entityPath : "",
         maxDepth: depth,
         maxResults: 100,
         includeEdgeProperties: true,
         includeNodeProperties: true,
         hydrateFully: true,
-      })
+      }
+      const response = await this.store.rpc.graphQuery(query)
       const nodes = response.connectedNodes.map((node) => ({
         node_id: Number(node.nodeId),
         node_key: node.nodeKey,

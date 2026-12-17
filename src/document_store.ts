@@ -394,6 +394,21 @@ export class BlackboardDocumentStore {
     }
   }
 
+  async resolveBlackboardHashById(id: string): Promise<string | null> {
+    const listed = await this.rpc.listDocuments({
+      tags: [],
+      matchAllTags: false,
+      metadataFilters: { [META.owner]: BLACKBOARD_OWNER, [META.id]: id },
+      matchAllMetadata: true,
+      limit: 1,
+      offset: 0,
+      showMetadata: false,
+      showTags: false,
+      showSnippets: false,
+    })
+    return listed.items[0]?.hash ?? null
+  }
+
   async countDocuments(query: {
     kind: BlackboardKind
     tags?: string[]
