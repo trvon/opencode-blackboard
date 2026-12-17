@@ -5,7 +5,27 @@ Shared blackboard for multi-agent coordination. Agents post findings, claim task
 > [!WARNING]
 > **Experimental Software**
 >
-> Under active development. APIs may change without notice. Requires OpenCode V2 (`@opencode/plugin` 2.x) and a YAMS daemon with graph link/unlink IPC support (v0.25+).
+> Under active development. APIs may change without notice. Requires OpenCode V2 (`@opencode/plugin` 2.x) and a running YAMS daemon. `bb_link`/`bb_unlink` require the companion YAMS daemon graph link/unlink IPC change; older daemons return an upgrade hint for those two tools.
+
+## What's new in v2
+
+This release ports the plugin to OpenCode V2 and replaces the old `yams` CLI shell integration with direct daemon IPC.
+
+- **OpenCode V2 plugin API** — default export uses `Plugin.define`, tools register through `ctx.tool.transform`, and compaction uses `ctx.session.hook("compaction")`.
+- **Direct protobuf/socket IPC** — typed client with framing/CRC32 validation, YAMS socket/config resolution, daemon error-code mapping, timeouts/abort, and chunk accumulation.
+- **Metadata-backed CAS storage** — immutable JSON documents hold entity identity/body; mutable lifecycle state lives in YAMS metadata under a `bb_rev` optimistic CAS token, with mirrored tags for filtering.
+- **Graph integration** — `bb_connections` resolves blackboard IDs, paths, hashes, and KG node keys; `bb_link`/`bb_unlink` manage typed edges in the `opencode-blackboard` namespace over the new daemon IPC.
+- **Full tool parity** — all 32 legacy tools plus subscription/notification lifecycle are preserved, with new `bb_link`/`bb_unlink` tools.
+- **Concurrency safety** — task claims and lifecycle transitions retry on CAS conflict; concurrent first-time agent registration converges on one document.
+- **Clean lifecycle** — a single tool transform registers everything; tool and compaction-hook registrations are disposed alongside the daemon client on plugin unload.
+
+## Breaking changes and migration
+
+- **OpenCode V2 only.** V1 plugin implementations do not run in V2. Update config from `"plugin"` to `"plugins"` (see [Install](#install)).
+- **Daemon IPC replaces the CLI.** The plugin never spawns `yams`; the daemon socket must be reachable (resolved like YAMS itself or via `socketPath`).
+- **v1 data compatibility.** Existing JSON-backed blackboard entities tagged with `owner=opencode` + kind tags remain visible, and missing v2 metadata is backfilled on mutation. Legacy v1 markdown finding files are not automatically converted.
+- **`defaultScope` now works through tools.** When `bb_post_finding` omits `scope`, the plugin option `defaultScope` applies (`"persistent"` by default); pass `scope` explicitly for a per-call override.
+- **Companion YAMS graph IPC.** `bb_link`/`bb_unlink` need the YAMS branch/PR that adds graph link/unlink IPC. Older daemons return `InvalidData: Unsupported or empty Envelope payload`, which the client surfaces as an upgrade hint.
 
 ## Features
 
